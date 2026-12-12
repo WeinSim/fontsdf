@@ -4,8 +4,8 @@ in vec2 uv;
 
 out vec4 outColor;
 
-// uniform int method;
-const int method = 0;
+uniform int method;
+// const int method = 0;
 
 // const vec2 point = vec2(0.4, 0.6);
 
@@ -122,7 +122,7 @@ void main(void) {
         float scale = 0.05;
         float min_brightness = 0.3;
         float max_brightness = 1.0;
-        float brightness = map(cos(mod(abs(dist), scale) / scale * 2 * 3.1415), -1, 1, min_brightness, max_brightness);
+        float brightness = map(cos(dist / scale * 2 * 3.1415), -1, 1, min_brightness, max_brightness);
         outColor = vec4(baseColor * brightness, 1);
     }
 }

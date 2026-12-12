@@ -5,7 +5,10 @@ use glfw::{
     WindowEvent, WindowHint,
 };
 
+mod app;
 mod rendering;
+
+use crate::app::App;
 use crate::rendering::shaders::ShaderProgram;
 use crate::rendering::vao::Vao;
 
@@ -30,6 +33,7 @@ fn main() -> ExitCode {
 
 fn run(title: &str) -> Result<(), String> {
     let (mut glfw, mut window, events) = create_window(title)?;
+    let mut app = App::new();
     let quad = Vao::create_quad()?;
     let shader = ShaderProgram::new(
         include_str!("../res/shaders/vertex.glsl"),
@@ -40,7 +44,7 @@ fn run(title: &str) -> Result<(), String> {
         // handle events
         glfw.poll_events();
         for (_, event) in glfw::flush_messages(&events) {
-            glfw_handle_event(&mut window, event);
+            glfw_handle_event(&mut window, event, &mut app);
         }
         // render
         let window_size = window.get_framebuffer_size();
@@ -50,10 +54,12 @@ fn run(title: &str) -> Result<(), String> {
             // gl::ClearColor(0.2, 0.3, 0.4, 1.0);
         }
         shader.start();
+        shader.load_uniform_1i("method", app.method)?;
         quad.render();
         shader.stop();
         // draw on screen
         window.swap_buffers();
+        // println!("{}", glfw.get_time());
     }
     Ok(())
 }
@@ -65,9 +71,8 @@ fn create_window(title: &str) -> Result<(Glfw, PWindow, GlfwReceiver<(f64, Windo
     glfw.window_hint(WindowHint::OpenGlProfile(OpenGlProfileHint::Core));
     glfw.window_hint(WindowHint::OpenGlForwardCompat(true));
     glfw.window_hint(WindowHint::Resizable(true));
-    glfw.window_hint(WindowHint::Maximized(true));
-    glfw.window_hint(WindowHint::Decorated(false));
-    // let (mut window, events) =
+    glfw.window_hint(WindowHint::Maximized(false));
+    glfw.window_hint(WindowHint::Decorated(true));
     // unfortunately, fullscreen on wayland is kind of broken because the fullscreen window
     // disappears as soon as another window is focused.
     // search for left-most monitor
@@ -99,14 +104,24 @@ fn create_window(title: &str) -> Result<(Glfw, PWindow, GlfwReceiver<(f64, Windo
     Ok((glfw, window, events))
 }
 
-fn glfw_handle_event(window: &mut Window, event: WindowEvent) {
-    if let WindowEvent::Key(key, _, Action::Press, _) = event {
-        let key = correct_glfw_key(key);
-        match key {
-            Key::Escape => window.set_should_close(true),
-            // Key::Space => method = !method,
-            _ => {}
+fn glfw_handle_event(window: &mut Window, event: WindowEvent, app: &mut App) {
+    match event {
+        WindowEvent::Key(key, _, Action::Press, _) => {
+            let key = correct_glfw_key(key);
+            match key {
+                // TODO continue: I would like the app to communicate back to the
+                // window that it should close. but I cannot give App a reference
+                // back to AppContext. need to figure sth out here
+                Key::Escape => window.set_should_close(true),
+                _ => {}
+            }
+            app.key_pressed(key);
         }
+        WindowEvent::MouseButton(button, action, mods) => match action {
+            Action::Press | Action::Repeat => app.mouse_pressed(button, mods),
+            Action::Release => app.mouse_released(button, mods),
+        },
+        _ => {}
     }
 }
 

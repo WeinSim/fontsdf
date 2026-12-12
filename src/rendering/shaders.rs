@@ -1,7 +1,5 @@
 use std::{
-    collections::HashMap,
-    ffi::{CStr, CString},
-    str::FromStr,
+    collections::HashMap, ffi::{CStr, CString}, str::FromStr,
 };
 
 use strum_macros::{Display, EnumString};
@@ -269,20 +267,20 @@ enum Datatype {
     Mat4,
 }
 
-// impl Datatype {
-//     fn coordinate_size(self) -> i32 {
-//         match self {
-//             Self::Int => 1,
-//             Self::Float => 1,
-//             Self::Vec2 => 2,
-//             Self::Vec3 => 3,
-//             Self::Vec4 => 4,
-//             Self::Mat2 => 2,
-//             Self::Mat3 => 3,
-//             Self::Mat4 => 4,
-//         }
-//     }
-// }
+impl Datatype {
+    fn coordinate_size(self) -> i32 {
+        match self {
+            Self::Int => 1,
+            Self::Float => 1,
+            Self::Vec2 => 2,
+            Self::Vec3 => 3,
+            Self::Vec4 => 4,
+            Self::Mat2 => 2,
+            Self::Mat3 => 3,
+            Self::Mat4 => 4,
+        }
+    }
+}
 
 struct Vbo {
     attribute_name: String,

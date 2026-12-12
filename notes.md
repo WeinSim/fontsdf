@@ -10,7 +10,16 @@
 - also need to figure out how to load ttf font files
 - how to export rendered frame as png file?
 
+## Plan
 
+For both quadratic and cubic beziers:
+- write $d(t)^2$ as 4th / 6th degree polynomial
+- sample a few (10? 100?) points along the curve to roughly find the minimum
+- use a few newton iterations to find zeroes of the derivative (3rd / 5th degree polynomials)
+
+How do I figure out on which side of the curve I am?
+
+<!-- 
 ### Quadratic Bezier SDF
 
 Consider the graph $G$ of $f(x) = x^2$ for $x \in [0, 1]$.
@@ -45,4 +54,4 @@ $\Delta > 0 \iff x_0^2 / 16 > - (1 - 2 y_0)^3 / 16
 = (2 y_0 - 1)^3 \cdot 2 / 27
 $
 
-...
+... -->
