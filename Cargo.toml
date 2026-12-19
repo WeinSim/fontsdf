@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 gl = "*"
 glfw = "0.63.0"
+num-traits = "0.2.19"
 strum = "0.28.0"
 strum_macros = "0.28.0"

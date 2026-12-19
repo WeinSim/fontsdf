@@ -5,19 +5,42 @@ in vec2 uv;
 out vec4 outColor;
 
 uniform int method;
-// const int method = 0;
-
-// const vec2 point = vec2(0.4, 0.6);
 
 float map(float x, float xmin, float xmax, float ymin, float ymax) {
     return (x - xmin) / (xmax - xmin) * (ymax - ymin) + ymin;
 }
 
-// source: https://www.shadertoy.com/view/MlKcDD
-
 float dot2( vec2 v ) { return dot(v,v); }
 float cro( vec2 a, vec2 b ) { return a.x*b.y-a.y*b.x; }
 float cos_acos_3( float x ) { x=sqrt(0.5+0.5*x); return x*(x*(x*(x*-0.008972+0.039071)-0.107074)+0.576975)+0.5; } // https://www.shadertoy.com/view/WltSD7
+
+float sdBezier( in vec2 pos, in vec2 A, in vec2 B, in vec2 C, out vec2 outQ );
+
+void main(void) {
+    vec2 A = vec2(0, 0);
+    vec2 B = vec2(2.5, 0.5);
+    vec2 C = vec2(0, 1);
+    vec2 outQ = vec2(0, 0);
+    float dist;
+    if (method == 0) {
+        dist = sdBezier(uv, A, B, C, outQ);
+    } else {
+        dist = distance(uv, vec2(0.5, 0.5)) - 0.3;
+    }
+    if (abs(dist) < 0.001) {
+        outColor = vec4(1, 1, 1, 1);
+    } else {
+        vec3 baseColor = dist > 0 ? vec3(1, 0, 0) : vec3(0, 0, 1);
+        // float brightness = abs(dist);
+        float scale = 0.05;
+        float min_brightness = 0.3;
+        float max_brightness = 1.0;
+        float brightness = map(cos(dist / scale * 2 * 3.1415), -1, 1, min_brightness, max_brightness);
+        outColor = vec4(baseColor * brightness, 1);
+    }
+}
+
+// source: https://www.shadertoy.com/view/MlKcDD
 
 // signed distance to a quadratic bezier
 float sdBezier( in vec2 pos, in vec2 A, in vec2 B, in vec2 C, out vec2 outQ )
@@ -101,28 +124,4 @@ float sdBezier( in vec2 pos, in vec2 A, in vec2 B, in vec2 C, out vec2 outQ )
     }
     
     return sqrt( res )*sign(sgn);
-}
-
-void main(void) {
-    vec2 A = vec2(0, 0);
-    vec2 B = vec2(2.5, 0.5);
-    vec2 C = vec2(0, 1);
-    vec2 outQ = vec2(0, 0);
-    float dist;
-    if (method == 0) {
-        dist = sdBezier(uv, A, B, C, outQ);
-    } else {
-        dist = distance(uv, vec2(0.5, 0.5)) - 0.3;
-    }
-    if (abs(dist) < 0.001) {
-        outColor = vec4(1, 1, 1, 1);
-    } else {
-        vec3 baseColor = dist > 0 ? vec3(1, 0, 0) : vec3(0, 0, 1);
-        // float brightness = abs(dist);
-        float scale = 0.05;
-        float min_brightness = 0.3;
-        float max_brightness = 1.0;
-        float brightness = map(cos(dist / scale * 2 * 3.1415), -1, 1, min_brightness, max_brightness);
-        outColor = vec4(baseColor * brightness, 1);
-    }
 }

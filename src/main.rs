@@ -6,6 +6,7 @@ use glfw::{
 };
 
 mod app;
+mod math;
 mod rendering;
 
 use crate::app::App;
@@ -33,7 +34,7 @@ fn main() -> ExitCode {
 
 fn run(title: &str) -> Result<(), String> {
     let (mut glfw, mut window, events) = create_window(title)?;
-    let mut app = App::new();
+    let mut app = App::default();
     let quad = Vao::create_quad()?;
     let shader = ShaderProgram::new(
         include_str!("../res/shaders/vertex.glsl"),
@@ -46,15 +47,18 @@ fn run(title: &str) -> Result<(), String> {
         for (_, event) in glfw::flush_messages(&events) {
             glfw_handle_event(&mut window, event, &mut app);
         }
+        window = app.update(window);
         // render
         let window_size = window.get_framebuffer_size();
         unsafe {
             gl::Viewport(0, 0, window_size.0, window_size.1);
-            // gl::Clear(gl::COLOR_BUFFER_BIT);
-            // gl::ClearColor(0.2, 0.3, 0.4, 1.0);
+            gl::Clear(gl::COLOR_BUFFER_BIT);
+            gl::ClearColor(0.0, 0.0, 0.0, 1.0);
         }
         shader.start();
-        shader.load_uniform_1i("method", app.method)?;
+        shader.load_uniform_1i("method", app.shape_index)?;
+        shader.load_uniform_mat_3f("invModelMatrix", app.get_inv_model_matrix())?;
+        shader.load_uniform_2f("screenSize", (window_size.0 as f32, window_size.1 as f32))?;
         quad.render();
         shader.stop();
         // draw on screen
@@ -71,8 +75,8 @@ fn create_window(title: &str) -> Result<(Glfw, PWindow, GlfwReceiver<(f64, Windo
     glfw.window_hint(WindowHint::OpenGlProfile(OpenGlProfileHint::Core));
     glfw.window_hint(WindowHint::OpenGlForwardCompat(true));
     glfw.window_hint(WindowHint::Resizable(true));
-    glfw.window_hint(WindowHint::Maximized(false));
-    glfw.window_hint(WindowHint::Decorated(true));
+    glfw.window_hint(WindowHint::Maximized(true));
+    glfw.window_hint(WindowHint::Decorated(false));
     // unfortunately, fullscreen on wayland is kind of broken because the fullscreen window
     // disappears as soon as another window is focused.
     // search for left-most monitor
@@ -93,7 +97,8 @@ fn create_window(title: &str) -> Result<(Glfw, PWindow, GlfwReceiver<(f64, Windo
         .create_window(WIDTH, HEIGHT, title, glfw::WindowMode::Windowed)
         .expect("GLFW: Failed on window creation.");
     window.make_current();
-    window.set_key_polling(true);
+    // window.set_key_polling(true);
+    window.set_all_polling(true);
     // init opengl
     gl::load_with(|s| {
         window
@@ -106,23 +111,24 @@ fn create_window(title: &str) -> Result<(Glfw, PWindow, GlfwReceiver<(f64, Windo
 
 fn glfw_handle_event(window: &mut Window, event: WindowEvent, app: &mut App) {
     match event {
-        WindowEvent::Key(key, _, Action::Press, _) => {
-            let key = correct_glfw_key(key);
-            match key {
-                // TODO continue: I would like the app to communicate back to the
-                // window that it should close. but I cannot give App a reference
-                // back to AppContext. need to figure sth out here
-                Key::Escape => window.set_should_close(true),
-                _ => {}
+        WindowEvent::Key(key, _, action, mods) => {
+            if action == Action::Press || action == Action::Repeat {
+                let key = correct_glfw_key(key);
+                match key {
+                    Key::Escape => window.set_should_close(true),
+                    _ => {}
+                }
+                app.key_pressed(key, mods);
             }
-            app.key_pressed(key);
         }
         WindowEvent::MouseButton(button, action, mods) => match action {
             Action::Press | Action::Repeat => app.mouse_pressed(button, mods),
             Action::Release => app.mouse_released(button, mods),
         },
+        WindowEvent::Scroll(dx, dy) => app.mouse_wheel(dx, dy),
         _ => {}
     }
+    // println!("{event:?}");
 }
 
 fn correct_glfw_key(key: Key) -> Key {

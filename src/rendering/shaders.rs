@@ -1,8 +1,12 @@
 use std::{
-    collections::HashMap, ffi::{CStr, CString}, str::FromStr,
+    collections::HashMap,
+    ffi::{CStr, CString},
+    str::FromStr,
 };
 
 use strum_macros::{Display, EnumString};
+
+use crate::math::vector::Matrix3;
 
 pub struct ShaderProgram {
     program_id: u32,
@@ -61,7 +65,10 @@ impl ShaderProgram {
         }
         for (name, uniform) in &mut shader.uniforms {
             uniform.location = Some(unsafe {
-                gl::GetUniformLocation(shader.program_id, name.as_ptr() as *const i8)
+                gl::GetUniformLocation(
+                    shader.program_id,
+                    CString::new(name.as_str()).unwrap().as_ptr(),
+                )
             });
         }
         Ok(shader)
@@ -85,6 +92,8 @@ impl ShaderProgram {
 
     pub fn load_uniform_1f(&self, name: &str, value: f32) -> Result<(), String> {
         self.load_uniform(name, value, Datatype::Float, gl::Uniform1f)
+        // unsafe { gl::Uniform1f(0, 2.0) };
+        // Ok(())
     }
 
     pub fn load_uniform_2f(&self, name: &str, value: (f32, f32)) -> Result<(), String> {
@@ -99,8 +108,13 @@ impl ShaderProgram {
         })
     }
 
-    // TODO continue: implement other load_uniform_xxx functions or think of a better interface than
-    // what I am building here
+    pub fn load_uniform_mat_3f(&self, name: &str, value: Matrix3<f32>) -> Result<(), String> {
+        let cols = value.cols();
+        for i in 0..3 {
+            self.load_uniform_3f(&format!("{name}[{i}]"), cols[i])?;
+        }
+        Ok(())
+    }
 
     fn load_uniform<T>(
         &self,
@@ -109,13 +123,12 @@ impl ShaderProgram {
         expected_datatype: Datatype,
         load_func: unsafe fn(i32, T) -> (),
     ) -> Result<(), String> {
-        let uniform = self
-            .uniforms
-            .get(name)
-            .ok_or_else(|| format!("uniform variable {name} doesn't exist"))?;
+        let uniform = self.uniforms.get(name).ok_or_else(|| {
+            format!("uniform variable \"{name}\" (type {expected_datatype}) doesn't exist")
+        })?;
         if uniform.datatype != expected_datatype {
             return Err(format!(
-                "invalid uniform datatype: expected {}, got {}",
+                "invalid datatype for uniform variable \"{name}\": expected {}, got {}",
                 expected_datatype, uniform.datatype
             ));
         }
@@ -215,7 +228,7 @@ impl Shader {
             if line.contains("uniform") {
                 let parts: Vec<_> = line.split(" ").collect();
                 let datatype = Datatype::from_str(parts[1])
-                    .map_err(|_| format!("Invalid datatype: \"{}\"!", parts[1]))?;
+                    .map_err(|_| format!("Invalid uniform datatype: \"{}\"!", parts[1]))?;
                 let name = parts[2].replace(";", "");
                 if let Some(open_index) = name.find('[') {
                     let close_index = name.find(']').unwrap();

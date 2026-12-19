@@ -1,21 +1,17 @@
 #version 460 core
 
+// x and y in range -1.0 to 1.0
 in vec2 position;
 
 out vec2 uv;
 
-// const float width = 2880;
-// const float height = 1920 - 82;
-const float width = 1920;
-const float height = 1080;
-const mat3 viewMatrix = transpose(mat3(
-    2.0, 0.0, -1.0,
-    0.0, 2.0, -1.0,
-    0.0, 0.0, 1.0
-));
+uniform vec2 screenSize;
+
+uniform mat3 invModelMatrix;
 
 void main(void) {
-    vec2 screenPos = (viewMatrix * vec3(position, 1.0)).xy;
-    gl_Position = vec4(screenPos, 0.0, 1.0);
-    uv = vec2(position.x / height * width, position.y);
+    gl_Position = vec4(position, 0.0, 1.0);
+    float ar = screenSize.x / screenSize.y;
+    // uv = vec2(position.x * ar, position.y);
+    uv = (invModelMatrix * vec3(position.x * ar, position.y, 1.0)).xy;
 }

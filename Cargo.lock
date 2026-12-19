@@ -318,6 +318,7 @@ version = "0.1.0"
 dependencies = [
  "gl",
  "glfw",
+ "num-traits",
  "strum",
  "strum_macros",
 ]
