@@ -63,6 +63,7 @@ impl ShaderProgram {
             }
             attribute_number += vbo.get_num_attributes() as u32;
         }
+        // get uniform locations
         for (name, uniform) in &mut shader.uniforms {
             uniform.location = Some(unsafe {
                 gl::GetUniformLocation(
@@ -70,6 +71,7 @@ impl ShaderProgram {
                     CString::new(name.as_str()).unwrap().as_ptr(),
                 )
             });
+            // println!("{name}: {}", uniform.location.unwrap());
         }
         Ok(shader)
     }
@@ -92,8 +94,6 @@ impl ShaderProgram {
 
     pub fn load_uniform_1f(&self, name: &str, value: f32) -> Result<(), String> {
         self.load_uniform(name, value, Datatype::Float, gl::Uniform1f)
-        // unsafe { gl::Uniform1f(0, 2.0) };
-        // Ok(())
     }
 
     pub fn load_uniform_2f(&self, name: &str, value: (f32, f32)) -> Result<(), String> {
@@ -109,11 +109,12 @@ impl ShaderProgram {
     }
 
     pub fn load_uniform_mat_3f(&self, name: &str, value: Matrix3<f32>) -> Result<(), String> {
-        let cols = value.cols();
-        for i in 0..3 {
-            self.load_uniform_3f(&format!("{name}[{i}]"), cols[i])?;
-        }
-        Ok(())
+        // TODO continue: figure out how to upload matrix data to opengl
+        self.load_uniform(name, value, Datatype::Mat3, |l, v| unsafe {
+            let mut buffer = [0f32; 9];
+            v.load_to_buffer(&mut buffer);
+            gl::UniformMatrix3fv(l, 1, gl::FALSE, buffer.as_ptr());
+        })
     }
 
     fn load_uniform<T>(
@@ -230,15 +231,22 @@ impl Shader {
                 let datatype = Datatype::from_str(parts[1])
                     .map_err(|_| format!("Invalid uniform datatype: \"{}\"!", parts[1]))?;
                 let name = parts[2].replace(";", "");
-                if let Some(open_index) = name.find('[') {
-                    let close_index = name.find(']').unwrap();
-                    let base_name = &name[..open_index];
-                    let len = &name[open_index + 1..close_index];
-                    let len: usize = len
-                        .parse()
-                        .map_err(|_| format!("invalid array length: {len}"))?;
-                    for i in 0..len {
-                        let name = format!("{base_name}[{i}]");
+                let (name, array_len) = {
+                    if let Some(open_index) = name.find('[') {
+                        let close_index = name.find(']').unwrap();
+                        let base_name = &name[..open_index];
+                        let len = &name[open_index + 1..close_index];
+                        let len: usize = len
+                            .parse()
+                            .map_err(|_| format!("invalid array length: {len}"))?;
+                        (base_name.to_string(), len)
+                    } else {
+                        (name, 0)
+                    }
+                };
+                if array_len > 1 {
+                    for i in 0..array_len {
+                        let name = format!("{name}[{i}]");
                         // not sure if cloning is neccessary here
                         uniform_variables
                             .insert(name.clone(), UniformVariable::new(name, datatype));
@@ -281,7 +289,7 @@ enum Datatype {
 }
 
 impl Datatype {
-    fn coordinate_size(self) -> i32 {
+    fn coordinate_size(self) -> usize {
         match self {
             Self::Int => 1,
             Self::Float => 1,
@@ -293,6 +301,22 @@ impl Datatype {
             Self::Mat4 => 4,
         }
     }
+
+    // fn is_matrix(self) -> bool {
+    //     match self {
+    //         Self::Mat2 | Self::Mat3 | Self::Mat4 => true,
+    //         _ => false,
+    //     }
+    // }
+
+    // fn get_actual_datatype(self) -> Option<Self> {
+    //     match self {
+    //         Self::Mat2 => Some(Self::Vec2),
+    //         Self::Mat3 => Some(Self::Vec3),
+    //         Self::Mat4 => Some(Self::Vec4),
+    //         _ => None,
+    //     }
+    // }
 }
 
 struct Vbo {

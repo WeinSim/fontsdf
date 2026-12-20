@@ -34,7 +34,7 @@ fn main() -> ExitCode {
 
 fn run(title: &str) -> Result<(), String> {
     let (mut glfw, mut window, events) = create_window(title)?;
-    let mut app = App::default();
+    let mut app = App::new();
     let quad = Vao::create_quad()?;
     let shader = ShaderProgram::new(
         include_str!("../res/shaders/vertex.glsl"),
@@ -57,7 +57,7 @@ fn run(title: &str) -> Result<(), String> {
         }
         shader.start();
         shader.load_uniform_1i("method", app.shape_index)?;
-        shader.load_uniform_mat_3f("invModelMatrix", app.get_inv_model_matrix())?;
+        shader.load_uniform_mat_3f("viewMatrix", app.get_view_matrix())?;
         shader.load_uniform_2f("screenSize", (window_size.0 as f32, window_size.1 as f32))?;
         quad.render();
         shader.stop();
@@ -112,13 +112,16 @@ fn create_window(title: &str) -> Result<(Glfw, PWindow, GlfwReceiver<(f64, Windo
 fn glfw_handle_event(window: &mut Window, event: WindowEvent, app: &mut App) {
     match event {
         WindowEvent::Key(key, _, action, mods) => {
-            if action == Action::Press || action == Action::Repeat {
-                let key = correct_glfw_key(key);
-                match key {
-                    Key::Escape => window.set_should_close(true),
-                    _ => {}
+            let key = correct_glfw_key(key);
+            match action {
+                Action::Press | Action::Repeat => {
+                    match key {
+                        Key::Escape => window.set_should_close(true),
+                        _ => {}
+                    }
+                    app.key_pressed(key, mods);
                 }
-                app.key_pressed(key, mods);
+                Action::Release => app.key_released(key, mods),
             }
         }
         WindowEvent::MouseButton(button, action, mods) => match action {

@@ -2,16 +2,17 @@ use num_traits::{Float, Num, NumAssignOps, Zero};
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 macro_rules! define_vector {
-    ($name:ident {$($field:ident: $id:tt),+ } $tuple:ty) => {
-        #[derive(Clone, Copy, Default)]
-        pub struct $name<T> {
-            $(pub $field: T),+
+    ($vec:ident {$($coord:ident: $id:tt),+ } $tuple:ty) => {
+
+        #[derive(Copy, Clone, Default, Debug)]
+        pub struct $vec<T> {
+            $(pub $coord: T),+
         }
 
-        impl<T> $name<T> {
-            pub fn new($($field: T),+) -> Self {
+        impl<T> $vec<T> {
+            pub fn new($($coord: T),+) -> Self {
                 Self {
-                    $($field),+
+                    $($coord),+
                 }
             }
 
@@ -22,25 +23,36 @@ macro_rules! define_vector {
                 self * self
             }
 
-            pub fn map<S>(self, map_fn: fn(T) -> S) -> $name<S> {
-                $name {
-                    $($field: map_fn(self.$field)),+
+            pub fn map<S>(self, map_fn: fn(T) -> S) -> $vec<S> {
+                $vec {
+                    $($coord: map_fn(self.$coord)),+
                 }
+            }
+
+            pub fn load_to_buffer(&self, buffer: &mut[T])
+            where
+                T: Copy
+            {
+                let mut i: usize = 0;
+                $(
+                    buffer[i] = self.$coord;
+                    i += 1;
+                )+
             }
         }
 
-        impl<T> $name<T>
+        impl<T> $vec<T>
         where
             T: Zero
         {
             pub fn zero() -> Self {
                 Self {
-                    $($field: T::zero()),+
+                    $($coord: T::zero()),+
                 }
             }
         }
 
-        impl<T> $name<T>
+        impl<T> $vec<T>
         where
             T: Float + NumAssignOps
         {
@@ -53,132 +65,132 @@ macro_rules! define_vector {
             }
         }
 
-        impl<T, S> From<$tuple> for $name<T>
+        impl<T, S> From<$tuple> for $vec<T>
         where
             T: From<S>,
         {
             fn from(value: $tuple) -> Self {
                 Self {
-                    $($field: T::from(value.$id)),+
+                    $($coord: T::from(value.$id)),+
                 }
             }
         }
 
-        impl<T, S> Into<$tuple> for $name<T>
+        impl<T, S> From<$vec<T>> for $tuple
         where
-            T: Into<S>,
+            S: From<T>,
         {
-            fn into(self) -> $tuple {
-                ($(self.$field.into()),+)
+            fn from(value: $vec<T>) -> $tuple {
+                ($(S::from(value.$coord)),+)
             }
         }
 
-        impl<T> Add for $name<T>
+        impl<T> Add for $vec<T>
         where
             T: Add<T, Output = T>,
         {
             type Output = Self;
             fn add(self, rhs: Self) -> Self::Output {
                 Self {
-                    $($field: self.$field + rhs.$field),+
+                    $($coord: self.$coord + rhs.$coord),+
                 }
             }
         }
 
-        impl<T> AddAssign for $name<T>
+        impl<T> AddAssign for $vec<T>
         where
             T: AddAssign<T>,
         {
             fn add_assign(&mut self, rhs: Self) {
-                $(self.$field += rhs.$field);+;
+                $(self.$coord += rhs.$coord);+;
             }
         }
 
-        impl<T> Sub for $name<T>
+        impl<T> Sub for $vec<T>
         where
             T: Sub<T, Output = T>,
         {
             type Output = Self;
             fn sub(self, rhs: Self) -> Self::Output {
                 Self {
-                    $($field: self.$field - rhs.$field),+
+                    $($coord: self.$coord - rhs.$coord),+
                 }
             }
         }
 
-        impl<T> SubAssign for $name<T>
+        impl<T> SubAssign for $vec<T>
         where
             T: SubAssign<T>,
         {
             fn sub_assign(&mut self, rhs: Self) {
-                $(self.$field -= rhs.$field);+;
+                $(self.$coord -= rhs.$coord);+;
             }
         }
 
         // Scalar multiplication
-        impl<T> Mul<T> for $name<T>
+        impl<T> Mul<T> for $vec<T>
         where
             T: Copy + Mul<T, Output = T>,
         {
             type Output = Self;
             fn mul(self, rhs: T) -> Self::Output {
                 Self {
-                    $($field: self.$field * rhs),+
+                    $($coord: self.$coord * rhs),+
                 }
             }
         }
 
         // Dot product
-        impl<T> Mul<$name<T>> for $name<T>
+        impl<T> Mul<$vec<T>> for $vec<T>
         where
             T: Num + NumAssignOps
         {
             type Output = T;
             fn mul(self, rhs: Self) -> Self::Output {
                 let mut sum = T::zero();
-                $(sum += self.$field * rhs.$field);+;
+                $(sum += self.$coord * rhs.$coord);+;
                 sum
             }
         }
 
-        impl<T> MulAssign<T> for $name<T>
+        impl<T> MulAssign<T> for $vec<T>
         where
             T: Copy + MulAssign<T>,
         {
             fn mul_assign(&mut self, rhs: T) {
-                $(self.$field *= rhs);+;
+                $(self.$coord *= rhs);+;
             }
         }
 
-        impl<T> Div<T> for $name<T>
+        impl<T> Div<T> for $vec<T>
         where
             T: Copy + Div<T, Output = T>,
         {
             type Output = Self;
             fn div(self, rhs: T) -> Self::Output {
                 Self {
-                    $($field: self.$field / rhs),+
+                    $($coord: self.$coord / rhs),+
                 }
             }
         }
 
-        impl<T> DivAssign<T> for $name<T>
+        impl<T> DivAssign<T> for $vec<T>
         where
             T: Copy + DivAssign<T>,
         {
             fn div_assign(&mut self, rhs: T) {
-                $(self.$field /= rhs);+;
+                $(self.$coord /= rhs);+;
             }
         }
 
-        impl<T> Neg for $name<T>
+        impl<T> Neg for $vec<T>
         where
             T: Neg<Output = T>,
         {
             type Output = Self;
             fn neg(self) -> Self::Output {
                 Self {
-                    $($field: -self.$field),+
+                    $($coord: -self.$coord),+
                 }
             }
         }
@@ -195,9 +207,9 @@ define_vector!(Vector4 {
 }(S, S, S, S));
 
 macro_rules! define_matrix {
-    ($mat:ident {$($id:tt: $col:ident[$($col_inner:ident),+], $row:ident),+} {$($coord:ident),+} $vec:tt) => {
+    ($mat:ident {$($id:tt: $col:ident[$($col_inner:ident),+], $row:ident),+} {$($coord:ident),+} $vec:tt $dimension:expr) => {
 
-        #[derive(Copy, Clone, Default)]
+        #[derive(Copy, Clone, Default, Debug)]
         pub struct $mat<T>
         where T: Copy + Num
         {
@@ -209,8 +221,12 @@ macro_rules! define_matrix {
             T: Copy + Num
         {
 
-            // TODO continue
-            // pub fn cols(&self) -> [T; ]
+            // pub fn col(&self, index: usize) -> Option<&$vec<T>> {
+            //     match index {
+            //         $($id => Some(&self.$col),)+
+            //         _ => None
+            //     }
+            // }
 
             pub fn zero() -> Self {
                 Self {
@@ -230,11 +246,26 @@ macro_rules! define_matrix {
                 }
             }
 
-            $(pub fn $row(&self) -> $vec<T>
-            where T: Copy
-            {
+            $(pub fn $row(&self) -> $vec<T> {
                 $vec::new($(self.$col_inner.$coord),+)
             })+
+
+            pub fn map<S>(self, map_fn: fn(T) -> S) -> $mat<S>
+            where
+                S: Copy + Num
+            {
+                $mat {
+                    $($col: self.$col.map(map_fn)),+
+                }
+            }
+
+            pub fn load_to_buffer(&self, buffer: &mut[T]) {
+                let mut i: usize = 0;
+                $(
+                    self.$col.load_to_buffer(&mut buffer[i..i+$dimension]);
+                    i += $dimension;
+                )+
+            }
         }
 
         impl<T> Add<$mat<T>> for $mat<T>
@@ -276,6 +307,18 @@ macro_rules! define_matrix {
         {
             fn sub_assign(&mut self, rhs: Self) {
                 $(self.$col -= rhs.$col;)+
+            }
+        }
+
+        impl<T> Neg for $mat<T>
+        where
+            T: Copy + Num + Neg<Output = T>
+        {
+            type Output = Self;
+            fn neg(self) -> Self::Output {
+                Self {
+                    $($col: -self.$col),+
+                }
             }
         }
 
@@ -327,12 +370,48 @@ macro_rules! define_matrix {
                 }
             }
         }
+
+        impl<T> Div<T> for $mat<T>
+        where
+            T: Copy + Num + NumAssignOps
+        {
+            type Output = $mat<T>;
+            fn div(self, rhs: T) -> Self::Output {
+                Self {
+                    $($col: self.$col / rhs),+
+                }
+            }
+        }
+
+        // Matrix-scalar multiplication
+        impl<T> DivAssign<T> for $mat<T>
+        where
+            T: Copy + Num + NumAssignOps
+        {
+            fn div_assign(&mut self, rhs: T) {
+                $(self.$col /= rhs;)+
+            }
+        }
     };
 }
+
+define_matrix!(Matrix2 {
+        0: col0[col0, col1], row0,
+        1: col1[col0, col1], row1
+    } {x, y} Vector2 2
+);
 
 define_matrix!(Matrix3 {
         0: col0[col0, col1, col2], row0,
         1: col1[col0, col1, col2], row1,
         2: col2[col0, col1, col2], row2
-    } {x, y, z} Vector3
+    } {x, y, z} Vector3 3
+);
+
+define_matrix!(Matrix4 {
+        0: col0[col0, col1, col2, col3], row0,
+        1: col1[col0, col1, col2, col3], row1,
+        2: col2[col0, col1, col2, col3], row2,
+        3: col3[col0, col1, col2, col3], row3
+    } {x, y, z, w} Vector4 4
 );

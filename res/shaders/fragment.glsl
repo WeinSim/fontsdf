@@ -17,15 +17,15 @@ float cos_acos_3( float x ) { x=sqrt(0.5+0.5*x); return x*(x*(x*(x*-0.008972+0.0
 float sdBezier( in vec2 pos, in vec2 A, in vec2 B, in vec2 C, out vec2 outQ );
 
 void main(void) {
-    vec2 A = vec2(0, 0);
-    vec2 B = vec2(2.5, 0.5);
-    vec2 C = vec2(0, 1);
+    vec2 A = vec2(0, -0.8);
+    vec2 B = vec2(2.5, 0);
+    vec2 C = vec2(0, 0.8);
     vec2 outQ = vec2(0, 0);
     float dist;
     if (method == 0) {
         dist = sdBezier(uv, A, B, C, outQ);
     } else {
-        dist = distance(uv, vec2(0.5, 0.5)) - 0.3;
+        dist = distance(uv, vec2(0.0, 0.0)) - 0.4;
     }
     if (abs(dist) < 0.001) {
         outColor = vec4(1, 1, 1, 1);
