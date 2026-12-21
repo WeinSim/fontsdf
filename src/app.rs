@@ -86,6 +86,7 @@ impl Camera {
 
 pub struct App {
     pub shape_index: i32,
+    pub num_iterations: i32,
     camera: Camera,
     // cursor position in absolute screen-space coordinates (pixels)
     cursor_pos: Vector2<f64>,
@@ -104,6 +105,7 @@ impl App {
     pub fn new() -> Self {
         Self {
             shape_index: 0,
+            num_iterations: 3,
             camera: Camera {
                 default: Transform {
                     zoom_exponent: 8.5,
@@ -136,6 +138,7 @@ impl App {
         }
         self.cursor_pos = cursor_new;
         self.camera.update(dt);
+        self.num_iterations = self.num_iterations.clamp(0, 20);
         window
     }
 
@@ -165,8 +168,10 @@ impl App {
         }
         match key {
             Key::Space => self.next_method(),
-            Key::Up => self.shift(Vector2::new(0.0, -1.0) * ARROW_TRANSLATE),
-            Key::Down => self.shift(Vector2::new(0.0, 1.0) * ARROW_TRANSLATE),
+            // Key::Up => self.shift(Vector2::new(0.0, -1.0) * ARROW_TRANSLATE),
+            // Key::Down => self.shift(Vector2::new(0.0, 1.0) * ARROW_TRANSLATE),
+            Key::Up => self.num_iterations += 1,
+            Key::Down => self.num_iterations -= 1,
             Key::Left => self.shift(Vector2::new(-1.0, 0.0) * ARROW_TRANSLATE),
             Key::Right => self.shift(Vector2::new(1.0, 0.0) * ARROW_TRANSLATE),
             Key::R => self.camera.reset(),
