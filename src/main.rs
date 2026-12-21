@@ -35,19 +35,24 @@ fn main() -> ExitCode {
 fn run(title: &str) -> Result<(), String> {
     let (mut glfw, mut window, events) = create_window(title)?;
     let mut app = App::new();
+    app.init(&window);
     let quad = Vao::create_quad()?;
     let shader = ShaderProgram::new(
         include_str!("../res/shaders/vertex.glsl"),
         include_str!("../res/shaders/fragment.glsl"),
     )?;
     // main loop
+    let mut last_update_time = glfw.get_time();
     while !window.should_close() {
         // handle events
         glfw.poll_events();
         for (_, event) in glfw::flush_messages(&events) {
             glfw_handle_event(&mut window, event, &mut app);
         }
-        window = app.update(window);
+        // app update
+        let time_now = glfw.get_time();
+        window = app.update(window, time_now - last_update_time);
+        last_update_time = time_now;
         // render
         let window_size = window.get_framebuffer_size();
         unsafe {
@@ -61,9 +66,7 @@ fn run(title: &str) -> Result<(), String> {
         shader.load_uniform_2f("screenSize", (window_size.0 as f32, window_size.1 as f32))?;
         quad.render();
         shader.stop();
-        // draw on screen
         window.swap_buffers();
-        // println!("{}", glfw.get_time());
     }
     Ok(())
 }

@@ -4,49 +4,89 @@ use glfw::{Key, Modifiers, MouseButton, PWindow};
 
 use crate::math::vector::{Matrix3, Vector2, Vector3};
 
-#[derive(Default)]
+#[derive(Default, Copy, Clone)]
 pub struct Transform {
     position: Vector2<f64>,
-    default_position: Vector2<f64>,
+    // base 2
     zoom_exponent: f64,
-    default_zoom_exponent: f64,
-    min_zoom_exponent: f64,
-    max_zoom_exponent: f64,
 }
 
 impl Transform {
+    fn get_zoom(&self) -> f64 {
+        self.zoom_exponent.exp2()
+    }
+}
+
+#[derive(Default)]
+pub struct Camera {
+    current: Transform,
+    target: Transform,
+    default: Transform,
+    min_zoom_exponent: f64,
+    max_zoom_exponent: f64,
+    // the higher the value, the more smoothed-out the movement is
+    smooth_time: f64,
+}
+
+impl Camera {
     pub fn translate(&mut self, offset: Vector2<f64>) {
-        self.position += offset;
+        self.target.position += offset;
     }
 
     pub fn zoom_in(&mut self, amount: f64, center: Vector2<f64>) {
-        // println!("{:#?}", center);
-        // println!("old position: {:?}", self.position);
-        let old_zoom = self.get_zoom();
-        self.zoom_exponent =
-            (self.zoom_exponent + amount).clamp(self.min_zoom_exponent, self.max_zoom_exponent);
-        let new_zoom = self.get_zoom();
-        self.position += center * (1.0 / old_zoom - 1.0 / new_zoom);
-        // println!("new position: {:?}", self.position);
+        let old_zoom = self.target.get_zoom();
+        self.target.zoom_exponent = (self.target.zoom_exponent + amount)
+            .clamp(self.min_zoom_exponent, self.max_zoom_exponent);
+        let new_zoom = self.target.get_zoom();
+        self.translate(center * (1.0 / old_zoom - 1.0 / new_zoom));
     }
 
     pub fn reset(&mut self) {
-        self.position = self.default_position;
-        self.zoom_exponent = self.default_zoom_exponent;
+        self.target = self.default;
     }
 
-    pub fn get_zoom(&self) -> f64 {
-        self.zoom_exponent.exp()
+    pub fn snap_to_target(&mut self) {
+        self.current = self.target;
     }
 
-    pub fn get_default_zoom(&self) -> f64 {
-        self.default_zoom_exponent.exp()
+    pub fn update(&mut self, dt: f64) {
+        let f = (-dt / self.smooth_time).exp2();
+        self.current.position = self.target.position * (1.0 - f) + self.current.position * f;
+        let inv_zoom_old = 1.0 / self.current.get_zoom();
+        let inv_zoom_target = 1.0 / self.target.get_zoom();
+        self.current.zoom_exponent =
+            (1.0 / (inv_zoom_target * (1.0 - f) + inv_zoom_old * f)).log2();
+        /*
+        Simply using an exponential approach for the zoom exponent does not
+        work as it does not keep the "center point" of the zoom in fixed.
+        // self.current.zoom_exponent =
+        //     self.target.zoom_exponent * (1.0 - f) + self.current.zoom_exponent * f
+        Instead, the inverse of the zoom itself is the thing that must do an
+        exponential approach as can be seen by the following calculation:
+        position: p = f(t)
+        zoom: z
+        view transform: v(x) = x / z + p
+        for center c: v(c) should stay constant
+        v(c) = c / z + p = c / z(0) + f(0) = c / z(t) + f(t)
+        z(t) = c / (c / z(0) + f(0) - f(t))
+        for f(t) = a * 2^-t + b * (1 - 2^-t) = a + (b - a) * (1 - 2^-t)
+        z(t) = c / (c / z(0) + f(0) - f(t))
+             = c / (c / z(0) + f(0) - a + (b - a) * ( 1 - 2^-t))
+             = c / (c / z(0) + (a - b) * (1 - 2^-t))
+             = 1 / (1 / z(0) + (1 - 2^-t) * (a - b) / c)
+        1 / z(t) = 1 / z(0) + (1 - 2^-t) * (a - b) / c
+        b - a is the amount by which the offset changes: center * (1.0 / old_zoom - 1.0 / new_zoom)
+        b - a = c * (1 / z(0) - 1 / z(8))
+        1 / z(t) = 1 / z(0) - (1 - 2^-t) * c * (1 / z(0) - 1 / z(8)) / c
+                 = 1 / z(0) + (1 - 2^-t) * (1 / z(8) - 1 / z(0))
+        => 1 / zoom is an exponential approach (not the zoom exponent itself!)
+         */
     }
 }
 
 pub struct App {
     pub shape_index: i32,
-    camera: Transform,
+    camera: Camera,
     // cursor position in absolute screen-space coordinates (pixels)
     cursor_pos: Vector2<f64>,
     keys: [bool; NUM_KEYS],
@@ -64,10 +104,14 @@ impl App {
     pub fn new() -> Self {
         Self {
             shape_index: 0,
-            camera: Transform {
-                default_zoom_exponent: 6.0,
-                min_zoom_exponent: -5.0,
-                max_zoom_exponent: 20.0,
+            camera: Camera {
+                default: Transform {
+                    zoom_exponent: 8.5,
+                    ..Default::default()
+                },
+                min_zoom_exponent: -8.0,
+                max_zoom_exponent: 30.0,
+                smooth_time: 0.05,
                 ..Default::default()
             },
             cursor_pos: Vector2::zero(),
@@ -76,22 +120,29 @@ impl App {
         }
     }
 
-    pub fn update(&mut self, window: PWindow) -> PWindow {
+    pub fn init(&mut self, window: &PWindow) {
+        self.set_default_camera(window);
+        self.camera.reset();
+        self.camera.snap_to_target();
+    }
+
+    pub fn update(&mut self, window: PWindow, dt: f64) -> PWindow {
         let cursor_old = self.cursor_pos;
-        let screen_size = window.get_size();
-        self.camera.default_position =
-            -Vector2::from(screen_size) / (2.0 * self.camera.get_default_zoom());
+        self.set_default_camera(&window);
         let cursor_new = window.get_cursor_pos().into();
-        // let cursor_new = Vector2::new(
-        //     cursor_new.x / screen_size.0 as f64,
-        //     cursor_new.y / screen_size.1 as f64,
-        // ) * 2.0
-        //     - Vector2::new(1.0, 1.0);
         if self.mouse_buttons[MouseButton::Right as usize] {
-            self.camera.position -= (cursor_new - cursor_old) / self.camera.get_zoom();
+            self.camera
+                .translate(-(cursor_new - cursor_old) / self.camera.target.get_zoom());
         }
         self.cursor_pos = cursor_new;
+        self.camera.update(dt);
         window
+    }
+
+    fn set_default_camera(&mut self, window: &PWindow) {
+        let screen_size = window.get_size();
+        let zoom = self.camera.default.get_zoom();
+        self.camera.default.position = -Vector2::from(screen_size) / (2.0 * zoom);
     }
 
     fn next_method(&mut self) {
@@ -99,9 +150,10 @@ impl App {
     }
 
     pub fn get_view_matrix(&self) -> Matrix3<f32> {
-        let offset = self.camera.position;
+        let transform = self.camera.current;
+        let offset = transform.position;
         let mut mat = Matrix3::<f64>::identity();
-        mat /= self.camera.get_zoom();
+        mat /= transform.get_zoom();
         mat.col2 += Vector3::new(offset.x, offset.y, 0.0);
         mat.map(|x| x as f32)
     }
@@ -130,7 +182,8 @@ impl App {
     }
 
     fn shift(&mut self, base_dir: Vector2<f64>) {
-        self.camera.translate(base_dir / self.camera.get_zoom());
+        self.camera
+            .translate(base_dir / self.camera.current.get_zoom());
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton, mods: Modifiers) {
