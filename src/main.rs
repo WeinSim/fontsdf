@@ -63,6 +63,7 @@ fn run(title: &str) -> Result<(), String> {
         shader.start();
         shader.load_uniform_1i("method", app.shape_index)?;
         shader.load_uniform_1i("numIterations", app.num_iterations)?;
+        shader.load_uniform_1i("numSamples", app.num_samples)?;
         shader.load_uniform_mat_3f("viewMatrix", app.get_view_matrix())?;
         shader.load_uniform_2f("screenSize", (window_size.0 as f32, window_size.1 as f32))?;
         quad.render();

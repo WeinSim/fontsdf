@@ -87,6 +87,7 @@ impl Camera {
 pub struct App {
     pub shape_index: i32,
     pub num_iterations: i32,
+    pub num_samples: i32,
     camera: Camera,
     // cursor position in absolute screen-space coordinates (pixels)
     cursor_pos: Vector2<f64>,
@@ -97,15 +98,23 @@ pub struct App {
 const NUM_KEYS: usize = 512;
 const NUM_MOUSE_BUTTONS: usize = 8;
 
-const ARROW_TRANSLATE: f64 = 20.0;
+const ARROW_SPEED: f64 = 30.0;
 const WHEEL_TRANSLATE: f64 = 80.0;
 const ZOOM_FACTOR: f64 = 0.6;
+
+const KEYBOARD_DIRECTIONS: [(Key, Vector2<f64>); 4] = [
+    (Key::H, Vector2 { x: -1.0, y: 0.0 }),
+    (Key::J, Vector2 { x: 0.0, y: 1.0 }),
+    (Key::K, Vector2 { x: 0.0, y: -1.0 }),
+    (Key::L, Vector2 { x: 1.0, y: 0.0 }),
+];
 
 impl App {
     pub fn new() -> Self {
         Self {
             shape_index: 0,
             num_iterations: 3,
+            num_samples: 10,
             camera: Camera {
                 default: Transform {
                     zoom_exponent: 8.5,
@@ -129,18 +138,30 @@ impl App {
     }
 
     pub fn update(&mut self, window: PWindow, dt: f64) -> PWindow {
+        // dragging
         let cursor_old = self.cursor_pos;
-        self.set_default_camera(&window);
         let cursor_new = window.get_cursor_pos().into();
+        let zoom = self.camera.target.get_zoom();
         if self.mouse_buttons[MouseButton::Right as usize] {
-            self.camera
-                .translate(-(cursor_new - cursor_old) / self.camera.target.get_zoom());
+            self.camera.translate((cursor_old - cursor_new) / zoom);
         }
         self.cursor_pos = cursor_new;
+        // arrow movement
+        for (key, direction) in KEYBOARD_DIRECTIONS {
+            if self.keys[key as usize] {
+                self.camera.translate(direction * ARROW_SPEED / zoom);
+            }
+        }
+        // camera update
+        self.set_default_camera(&window);
         self.camera.update(dt);
-        self.num_iterations = self.num_iterations.clamp(0, 20);
         window
     }
+
+    /**
+     * P(\mathbb N) \to [0, 1]
+     * \mathbb N \to [0, 1]
+     */
 
     fn set_default_camera(&mut self, window: &PWindow) {
         let screen_size = window.get_size();
@@ -148,8 +169,18 @@ impl App {
         self.camera.default.position = -Vector2::from(screen_size) / (2.0 * zoom);
     }
 
-    fn next_method(&mut self) {
+    fn next_shape(&mut self) {
         self.shape_index = 1 - self.shape_index;
+    }
+
+    fn increase_iterations(&mut self, change: i32) {
+        self.num_iterations += change;
+        self.num_iterations = self.num_iterations.clamp(0, 20);
+    }
+
+    fn increase_samples(&mut self, change: i32) {
+        self.num_samples += change;
+        self.num_samples = self.num_samples.clamp(1, 20);
     }
 
     pub fn get_view_matrix(&self) -> Matrix3<f32> {
@@ -167,13 +198,11 @@ impl App {
             self.keys[key_usize] = true;
         }
         match key {
-            Key::Space => self.next_method(),
-            // Key::Up => self.shift(Vector2::new(0.0, -1.0) * ARROW_TRANSLATE),
-            // Key::Down => self.shift(Vector2::new(0.0, 1.0) * ARROW_TRANSLATE),
-            Key::Up => self.num_iterations += 1,
-            Key::Down => self.num_iterations -= 1,
-            Key::Left => self.shift(Vector2::new(-1.0, 0.0) * ARROW_TRANSLATE),
-            Key::Right => self.shift(Vector2::new(1.0, 0.0) * ARROW_TRANSLATE),
+            Key::Space => self.next_shape(),
+            Key::Up => self.increase_iterations(1),
+            Key::Down => self.increase_iterations(-1),
+            Key::Left => self.increase_samples(-1),
+            Key::Right => self.increase_samples(1),
             Key::R => self.camera.reset(),
             _ => {}
         }
@@ -209,9 +238,9 @@ impl App {
         if self.keys[Key::LeftControl as usize] || self.keys[Key::RightControl as usize] {
             self.camera.zoom_in(dy * ZOOM_FACTOR, self.cursor_pos);
         } else if self.keys[Key::LeftShift as usize] || self.keys[Key::RightShift as usize] {
-            self.shift(Vector2::new(-dy, dx) * WHEEL_TRANSLATE);
+            self.shift(Vector2::new(-dy, -dx) * WHEEL_TRANSLATE);
         } else {
-            self.shift(Vector2::new(dx, -dy) * WHEEL_TRANSLATE);
+            self.shift(Vector2::new(-dx, -dy) * WHEEL_TRANSLATE);
         }
     }
 }

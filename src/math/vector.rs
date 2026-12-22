@@ -2,7 +2,7 @@ use num_traits::{Float, Num, NumAssignOps, Zero};
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 macro_rules! define_vector {
-    ($vec:ident {$($coord:ident: $id:tt),+ } $tuple:ty) => {
+    ($vec:ident {$($coord:ident: $id:tt),+ }, $tuple:ty) => {
 
         #[derive(Copy, Clone, Default, Debug)]
         pub struct $vec<T> {
@@ -197,14 +197,17 @@ macro_rules! define_vector {
     };
 }
 
-define_vector!(Vector2 { x: 0, y: 1 }(S, S));
-define_vector!(Vector3 { x: 0, y: 1, z: 2 }(S, S, S));
-define_vector!(Vector4 {
-    x: 0,
-    y: 1,
-    z: 2,
-    w: 3
-}(S, S, S, S));
+define_vector!(Vector2 { x: 0, y: 1 }, (S, S));
+define_vector!(Vector3 { x: 0, y: 1, z: 2 }, (S, S, S));
+define_vector!(
+    Vector4 {
+        x: 0,
+        y: 1,
+        z: 2,
+        w: 3
+    },
+    (S, S, S, S)
+);
 
 macro_rules! define_matrix {
     ($mat:ident {$($id:tt: $col:ident[$($col_inner:ident),+], $row:ident),+} {$($coord:ident),+} $vec:tt $dimension:expr) => {
