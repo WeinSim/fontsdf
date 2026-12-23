@@ -1,3 +1,4 @@
+use std::fs;
 use std::process::ExitCode;
 
 use glfw::{
@@ -8,10 +9,12 @@ use glfw::{
 mod app;
 mod math;
 mod rendering;
+mod ttf;
 
 use crate::app::App;
 use crate::rendering::shaders::ShaderProgram;
 use crate::rendering::vao::Vao;
+use crate::ttf::font::TtfFont;
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
@@ -23,7 +26,8 @@ const KEY_MAP: &[(Key, Key)] = &[
 ];
 
 fn main() -> ExitCode {
-    match run("FontSDF") {
+    // match run_app("FontSDF") {
+    match run_ttf() {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             println!("{}", msg);
@@ -32,7 +36,15 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(title: &str) -> Result<(), String> {
+fn run_ttf() -> Result<(), String> {
+    let font_name = "FreeMonoBold";
+    let path = format!("res/fonts/{0}/{0}.ttf", font_name);
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let font = TtfFont::parse(&bytes)?;
+    Ok(())
+}
+
+fn run_app(title: &str) -> Result<(), String> {
     let (mut glfw, mut window, events) = create_window(title)?;
     let mut app = App::new();
     app.init(&window);

@@ -1,17 +1,12 @@
 ## TODO
 
-- then cubic beziers (make sure that ttf fonts actually use cubic beziers!)
-- also need to figure out how to load ttf font files
-- how to export rendered frame as png file?
+- TTF file parsing
+- optimize iq's quadratic bezier SDF
+- export rendered frame as png file
 
-## Plan
+TTF file format reference:
+https://developer.apple.com/fonts/TrueType-Reference-Manual/RM01/Chap1.html
 
-For both quadratic and cubic beziers:
-- write $d(t)^2$ as 4th / 6th degree polynomial
-- sample a few (10? 100?) points along the curve to roughly find the minimum
-- use a few newton iterations to find zeroes of the derivative (3rd / 5th degree polynomials)
-
-How do I figure out on which side of the curve I am?
 
 <!-- 
 ### Quadratic Bezier SDF

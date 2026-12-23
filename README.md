@@ -7,6 +7,7 @@
 
 *Zoom*:
 - Ctrl + scroll
+- I / O to zoom in / out
 
 Press R to reset the view.
 

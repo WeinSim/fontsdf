@@ -33,7 +33,7 @@ impl Camera {
         self.target.position += offset;
     }
 
-    pub fn zoom_in(&mut self, amount: f64, center: Vector2<f64>) {
+    pub fn zoom(&mut self, amount: f64, center: Vector2<f64>) {
         let old_zoom = self.target.get_zoom();
         self.target.zoom_exponent = (self.target.zoom_exponent + amount)
             .clamp(self.min_zoom_exponent, self.max_zoom_exponent);
@@ -100,7 +100,8 @@ const NUM_MOUSE_BUTTONS: usize = 8;
 
 const ARROW_SPEED: f64 = 30.0;
 const WHEEL_TRANSLATE: f64 = 80.0;
-const ZOOM_FACTOR: f64 = 0.6;
+const WHEEL_ZOOM: f64 = 0.6;
+const ZOOM_SPEED: f64 = 0.1;
 
 const KEYBOARD_DIRECTIONS: [(Key, Vector2<f64>); 4] = [
     (Key::H, Vector2 { x: -1.0, y: 0.0 }),
@@ -108,6 +109,8 @@ const KEYBOARD_DIRECTIONS: [(Key, Vector2<f64>); 4] = [
     (Key::K, Vector2 { x: 0.0, y: -1.0 }),
     (Key::L, Vector2 { x: 1.0, y: 0.0 }),
 ];
+
+const KEYBOARD_ZOOM: [(Key, f64); 2] = [(Key::I, 1.0), (Key::O, -1.0)];
 
 impl App {
     pub fn new() -> Self {
@@ -152,16 +155,19 @@ impl App {
                 self.camera.translate(direction * ARROW_SPEED / zoom);
             }
         }
+        // keyboard zoom
+        for (key, direction) in KEYBOARD_ZOOM {
+            if self.keys[key as usize] {
+                let screen_size = window.get_size();
+                let center = Vector2::from(screen_size) / 2.0;
+                self.camera.zoom(direction * ZOOM_SPEED, center);
+            }
+        }
         // camera update
         self.set_default_camera(&window);
         self.camera.update(dt);
         window
     }
-
-    /**
-     * P(\mathbb N) \to [0, 1]
-     * \mathbb N \to [0, 1]
-     */
 
     fn set_default_camera(&mut self, window: &PWindow) {
         let screen_size = window.get_size();
@@ -236,7 +242,7 @@ impl App {
 
     pub fn mouse_wheel(&mut self, dx: f64, dy: f64) {
         if self.keys[Key::LeftControl as usize] || self.keys[Key::RightControl as usize] {
-            self.camera.zoom_in(dy * ZOOM_FACTOR, self.cursor_pos);
+            self.camera.zoom(dy * WHEEL_ZOOM, self.cursor_pos);
         } else if self.keys[Key::LeftShift as usize] || self.keys[Key::RightShift as usize] {
             self.shift(Vector2::new(-dy, -dx) * WHEEL_TRANSLATE);
         } else {
