@@ -1,8 +1,18 @@
 ## TODO
 
+Continue:
+- figure out how many glyphs there are
+- load all the glyphs
+- figure out char -- glyph mapping
+- render glyphs (or at least points)
+    - upload them to GPU (using what? probably UBO?)
+
 - TTF file parsing
 - optimize iq's quadratic bezier SDF
 - export rendered frame as png file
+
+- this is an indented bullet point...
+    - ...so VSCode knows this file is indented with 4 spaces
 
 TTF file format reference:
 https://developer.apple.com/fonts/TrueType-Reference-Manual/RM01/Chap1.html

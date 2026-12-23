@@ -8,14 +8,12 @@ pub struct TtfFont {
 
 #[derive(Debug, Default)]
 pub struct Glyph {
-    pub num_contours: usize,
-    x_min: FWord,
-    y_min: FWord,
-    x_max: FWord,
-    y_max: FWord,
-    contour_end_points: Vec<usize>,
-    // all points, including implied points. alternating between on- and off-curve points
-    points: Vec<Vector2<FWord>>,
+    // x_min: FWord,
+    // y_min: FWord,
+    // x_max: FWord,
+    // y_max: FWord,
+    // contains all points, including implied points. alternating between on- and off-curve points
+    contours: Vec<Vec<Vector2<FWord>>>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
@@ -32,6 +30,13 @@ impl TryFrom<&str> for Tag {
             .try_into()
             .map_err(|_| format!("incorrect length of 'name': expected 4, got {len}").to_owned())?;
         Ok(Self { name })
+    }
+}
+
+impl Display for Tag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = str::from_utf8(&self.name).unwrap_or("[invalid]");
+        f.write_str(text)
     }
 }
 
@@ -53,13 +58,6 @@ impl<'a> TableDirectory<'a> {
 type FWord = i16;
 type UFWord = u16;
 
-impl Display for Tag {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = str::from_utf8(&self.name).unwrap();
-        f.write_str(text)
-    }
-}
-
 impl TtfFont {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let mut table_directory: HashMap<Tag, (usize, usize)> = HashMap::new();
@@ -72,6 +70,7 @@ impl TtfFont {
             parser.skip(4);
             let offset = parser.read_uint32() as usize;
             let len = parser.read_uint32() as usize;
+            // println!("'{tag}': 0x{offset:05x}");
             table_directory.insert(tag, (offset, len));
         }
         let table_directory = TableDirectory {
@@ -82,7 +81,7 @@ impl TtfFont {
             .get_table_data("glyf")
             .ok_or("missing 'glyf' table")?;
         let glyphs = parse_glyphs(glyf, 1)?;
-        println!("{:?}", &glyphs[0]);
+        // println!("{:?}", &glyphs[0]);
         Ok(Self { glyphs })
     }
 
@@ -101,10 +100,11 @@ fn parse_glyphs(data: &[u8], num_glyphs: usize) -> Result<Vec<Glyph>, String> {
             continue;
         }
         let num_contours = num_contours as usize;
-        let x_min = parser.read_fword();
-        let y_min = parser.read_fword();
-        let x_max = parser.read_fword();
-        let y_max = parser.read_fword();
+        parser.skip(4 * 2);
+        // let x_min = parser.read_fword();
+        // let y_min = parser.read_fword();
+        // let x_max = parser.read_fword();
+        // let y_max = parser.read_fword();
         let mut contour_end_points = Vec::new();
         for _ in 0..num_contours {
             contour_end_points.push(parser.read_uint16() as usize);
@@ -114,56 +114,85 @@ fn parse_glyphs(data: &[u8], num_glyphs: usize) -> Result<Vec<Glyph>, String> {
         parser.skip(instruction_len);
         // repeated flags are already copied
         let mut flags = Vec::new();
+        let num_points = contour_end_points.last().unwrap() + 1;
+        // read flags
+        let mut num_x_bytes: usize = 0;
+        while flags.len() < num_points {
+            let flag = parser.read_uint8();
+            let num_repetitions = if bit_set(flag, 3) {
+                parser.read_uint8() as usize + 1
+            } else {
+                1
+            };
+            for _ in 0..num_repetitions {
+                // println!("{:2}: {flag:08b}", flags.len());
+                flags.push(flag);
+            }
+            let x_size = if bit_set(flag, 1) {
+                1
+            } else {
+                if bit_set(flag, 4) { 0 } else { 2 }
+            };
+            num_x_bytes += x_size * num_repetitions;
+        }
+        // read coordinates
         // the points as they appear in the file, i.e. without implied points inserted
         let mut points_compressed = Vec::new();
-        if let Some(&num_points) = contour_end_points.last() {
-            while flags.len() < num_points {
-                let flag = parser.read_uint8();
-                let num_repetitions = if bit_set(flag, 3) {
-                    parser.read_uint8() as usize
+        let mut x_parser = parser;
+        let mut y_parser = x_parser;
+        y_parser.skip(num_x_bytes);
+        /* glyph 0: x in [20, 580], y in [-110, 673] */
+        /* Glyph { num_contours: 4, x_min: 20, y_min: -110, x_max: 580, y_max: 673, contour_end_points: [26, 38, 42, 46], points: [] } */
+        let mut last_point = Vector2::zero();
+        for flag in flags {
+            let mut coords = [0; 2];
+            let on_curve = bit_set(flag, 0);
+            for j in 0..2 {
+                let use8bit = bit_set(flag, 1 + j);
+                let same_or_sign = bit_set(flag, 4 + j);
+                let parser = if j == 0 { &mut x_parser } else { &mut y_parser };
+                coords[j] = if j == 0 { last_point.x } else { last_point.y };
+                if use8bit {
+                    let base: FWord = parser.read_uint8().into();
+                    coords[j] += base * if same_or_sign { 1 } else { -1 }
+                } else if !same_or_sign {
+                    coords[j] += parser.read_fword();
+                }
+            }
+            let point = Vector2::new(coords[0], coords[1]);
+            println!("{:2}: {point:?}", points_compressed.len());
+            points_compressed.push((point, on_curve));
+            last_point = point;
+        }
+        // add implied midpoints
+        let mut contours = Vec::new();
+        let mut start_index = 0;
+        for end_index in contour_end_points {
+            let mut points = Vec::new();
+            for i in start_index..end_index {
+                let current = points_compressed[i];
+                let next_index = if i + 1 == end_index {
+                    start_index
                 } else {
-                    1
+                    i + 1
                 };
-                for _ in 0..num_repetitions {
-                    flags.push(flag);
+                let next = points_compressed[next_index];
+                points.push(current.0);
+                if current.1 == next.1 {
+                    points.push((current.0 + next.0) / 2);
                 }
             }
-            let x_parser = parser;
-            let y_parser = x_parser;
-            let mut last_point = Vector2::zero();
-            for flag in flags {
-                let mut coords = [0; 2];
-                let on_curve = bit_set(flag, 0);
-                for j in 0..2 {
-                    let use16bit = bit_set(flag, 1 + j);
-                    let same = bit_set(flag, 4 + j);
-                    let mut parser = if j == 0 { x_parser } else { y_parser };
-                    coords[j] = if use16bit {
-                        let base: FWord = parser.read_uint8().into();
-                        base * (if same { 1 } else { -1 })
-                    } else {
-                        let last = if j == 0 { last_point.x } else { last_point.y };
-                        if same {
-                            last
-                        } else {
-                            last + parser.read_uint16() as FWord
-                        }
-                    };
-                }
-                let point = Vector2::new(coords[0], coords[1]);
-                points_compressed.push((point, on_curve));
-                last_point = point;
-            }
+            contours.push(points);
+            start_index = end_index;
         }
         glyphs.push(Glyph {
-            num_contours,
-            x_min,
-            y_min,
-            x_max,
-            y_max,
-            contour_end_points,
-            points: Vec::new(),
+            // x_min,
+            // y_min,
+            // x_max,
+            // y_max,
+            contours,
         });
+        parser = y_parser;
     }
     Ok(glyphs)
 }
@@ -185,6 +214,8 @@ impl<'a> Parser<'a> {
 
     fn read_uint8(&mut self) -> u8 {
         let b = self.bytes[self.pos];
+        // println!("read 0x{b:02x}");
+        // println!("[0x{:06x}]: 0x{b:02x}", self.pos);
         self.pos += 1;
         b
     }
