@@ -37,10 +37,14 @@ fn main() -> ExitCode {
 }
 
 fn run_ttf() -> Result<(), String> {
-    let font_name = "JetBrainsMono";
-    let path = format!("res/fonts/{0}/{0}.ttf", font_name);
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let font = TtfFont::parse(&bytes)?;
+    let font_names = ["JetBrainsMono", "FreeMono", "UbuntuSansMono"];
+    for font_name in font_names {
+        println!("{font_name}");
+        let path = format!("res/fonts/{0}/{0}.ttf", font_name);
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        let font = TtfFont::parse(&bytes)?;
+        println!();
+    }
     Ok(())
 }
 

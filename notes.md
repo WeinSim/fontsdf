@@ -2,8 +2,8 @@
 
 Continue:
 - figure out char -- glyph mapping
-    - read cmap table
-    - implement mappings for types 4 and 12
+    - decode cmap subtable type 12
+- handle compound glyphs
 - render glyphs (or at least points)
     - upload them to GPU (using what? probably UBO?)
 

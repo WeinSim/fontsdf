@@ -71,6 +71,47 @@ impl<'a> TableDirectory<'a> {
     }
 }
 
+#[derive(Copy, Clone, Default)]
+struct CmapSubtable {
+    platform_id: u16,
+    platform_specific_id: u16,
+    offset: usize,
+    format: u16,
+    len: usize,
+}
+
+impl Display for CmapSubtable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:2}/{:2} @ 0x{:05x}: format = {:2}, len = 0x{:05x}",
+            self.platform_id, self.platform_specific_id, self.offset, self.format, self.len,
+        )
+    }
+}
+
+struct Cmap4Segment {
+    start_code: u16,
+    end_code: u16,
+    id_delta: u16,
+    id_range_offset: usize,
+}
+
+impl Display for Cmap4Segment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "'cmap' type 4 segment: '{}' - '{}' (0x{:04x} - 0x{:04x}): delta = 0x{:04x}, range_offset = 0x{:04x}",
+            u32_to_char(self.start_code as u32).unwrap_or('\u{FFFD}'),
+            u32_to_char(self.end_code as u32).unwrap_or('\u{FFFD}'),
+            self.start_code,
+            self.end_code,
+            self.id_delta,
+            self.id_range_offset,
+        )
+    }
+}
+
 type FWord = i16;
 type UFWord = u16;
 
@@ -110,9 +151,8 @@ impl TtfFont {
         parser.set_pos(table_directory.get_location("loca")?);
         let glyph_locations = get_glyph_locations(parser, num_glyphs, num_bytes_per_loc_lookup);
         // info from 'cmap' table (character to glyph mappings)
-        parser.set_pos(table_directory.get_location("cmap")?);
-        let glyph_mappings = get_glyph_mappings(parser);
-        // glyph data from 'glyf' table
+        let glyph_mappings = get_glyph_mappings(table_directory.get_data("cmap")?)?;
+        // info from 'glyf' table (glyph data)
         let glyf = table_directory.get_data("glyf")?;
         let glyphs = parse_glyphs(glyf, &glyph_locations, &glyph_mappings)?;
         Ok(Self {
@@ -138,24 +178,120 @@ fn get_glyph_locations(
     glyph_locations
 }
 
-fn get_glyph_mappings(mut parser: Parser) -> Vec<(char, usize)> {
-    let mut mappings = Vec::new();
+fn get_glyph_mappings(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
+    let mut parser = Parser::new(data);
     parser.skip(2);
     let num_subtables = parser.read_uint16() as usize;
     println!("{num_subtables} 'cmap' subtables:");
     let mut subtables = Vec::new();
+    // figure out platform_[specific_]id and location of each subtable
     for _ in 0..num_subtables {
         let platform_id = parser.read_uint16();
         let platform_specific_id = parser.read_uint16();
         let offset = parser.read_uint32() as usize;
-        subtables.push((platform_id, platform_specific_id, offset));
-        println!("  {platform_id:2}/{platform_specific_id:2} @ 0x{offset:05x}");
+        let subtable = CmapSubtable {
+            platform_id,
+            platform_specific_id,
+            offset,
+            ..Default::default()
+        };
+        subtables.push((subtable, 0));
     }
-    for (i, c) in ('a'..='z').enumerate() {
-        mappings.push((c, i))
+    // figure out best subtable based on their format (and being non-empty). a
+    // higher score means a better subtable.  out of all available subtables
+    // with non-zero length, we first search for a 0/4, then 3/10, then 0/3 and
+    // then 3/1 platforms. if none are found, we give an error.
+    let preferred_platform_order = [(3, 1), (0, 3), (3, 10), (0, 4)];
+    for (subtable, score) in &mut subtables {
+        parser.set_pos(subtable.offset);
+        subtable.format = parser.read_uint16();
+        subtable.len = parser.read_uint16() as usize;
+        println!("  {subtable}");
+        if subtable.len > 0 && (subtable.format == 4 || subtable.format == 12) {
+            *score = preferred_platform_order
+                .iter()
+                .position(|&inner| (subtable.platform_id, subtable.platform_specific_id) == inner)
+                .unwrap_or_default()
+        }
     }
+    subtables.sort_by_key(|(_, score)| *score);
+    let best_subtable = subtables
+        .last()
+        .copied()
+        .ok_or("unable to find suitable 'cmap' subtable".to_owned())?
+        .0;
+    println!("best subtable is {}", best_subtable);
+    let start = best_subtable.offset;
+    let end = best_subtable.offset + best_subtable.len;
+    let subtable_data = &data[start..end];
+    match best_subtable.format {
+        4 => parse_cmap_table_4(subtable_data),
+        12 => parse_cmap_table_12(subtable_data),
+        f => Err(format!("invalid format of best subtable: {f}")),
+    }
+}
+
+fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
+    let mut parser = Parser::new(data);
+    parser.skip(6);
+    let num_segments = parser.read_uint16() as usize / 2;
+    println!("'cmap' table type 4: {num_segments} segments");
+    let end_addr = 14;
+    let start_addr = 16 + 2 * num_segments;
+    let delta_addr = 16 + 4 * num_segments;
+    let range_offset_addr = 16 + 6 * num_segments;
+    let mut segments = Vec::new();
+    for i in 0..num_segments {
+        parser.set_pos(start_addr + 2 * i);
+        let start_code = parser.read_uint16();
+        parser.set_pos(end_addr + 2 * i);
+        let end_code = parser.read_uint16();
+        parser.set_pos(delta_addr + 2 * i);
+        let id_delta = parser.read_uint16();
+        parser.set_pos(range_offset_addr + 2 * i);
+        let id_range_offset = parser.read_uint16() as usize;
+        segments.push(Cmap4Segment {
+            start_code,
+            end_code,
+            id_delta,
+            id_range_offset,
+        });
+    }
+    let mut mappings = Vec::new();
+    for (seg_index, segment) in segments.iter().enumerate() {
+        // println!("{segment}");
+        let offset = segment.id_range_offset;
+        for code in segment.start_code..=segment.end_code {
+            let key = u32_to_char(code as u32)?;
+            if offset == 0 {
+                mappings.push((key, segment.id_delta.wrapping_add(code) as usize));
+            } else {
+                let c_minus_start_code = code as usize - segment.start_code as usize;
+                let glyph_index_addr =
+                    // idRangeOffset[i]
+                    offset
+                    // + 2 * (c - startCode[i])
+                    + 2 * c_minus_start_code
+                    // + (Ptr) &idRangeOffset[i]
+                    + range_offset_addr + 2 * seg_index;
+                parser.set_pos(glyph_index_addr);
+                let almost_glyph_id = parser.read_uint16();
+                if almost_glyph_id != 0 {
+                    mappings.push((key, segment.id_delta.wrapping_add(almost_glyph_id) as usize));
+                }
+            }
+        }
+    }
+    Ok(mappings)
+}
+
+fn parse_cmap_table_12(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
     // TODO continue
-    mappings
+    todo!()
+}
+
+fn u32_to_char(code: u32) -> Result<char, String> {
+    char::from_u32(code).ok_or_else(|| format!("invalid character code: 0x{code:04x}"))
 }
 
 fn parse_glyphs(
@@ -178,10 +314,10 @@ fn parse_glyphs(
         let num_contours = parser.read_int16();
         if num_contours < 0 {
             // TODO: compound glyph
-            println!(
-                "skipping {}: compound glyph",
-                format_glyph(*unicode, *index)
-            );
+            // println!(
+            //     "skipping {}: compound glyph",
+            //     format_glyph(*unicode, *index)
+            // );
             continue;
         }
         if num_contours == 0 {
@@ -324,7 +460,7 @@ fn bit_set(value: u8, bit: usize) -> bool {
 }
 
 fn format_glyph(unicode: char, index: usize) -> String {
-    format!("glyph '{unicode}' (index {index:3})")
+    format!("glyph '{unicode}' (index {index:4})")
 }
 
 #[derive(Copy, Clone)]
@@ -349,6 +485,7 @@ impl<'a> Parser<'a> {
     fn set_pos(&mut self, pos: usize) {
         self.pos = pos;
     }
+
     fn read_uint8(&mut self) -> u8 {
         let b = self.bytes[self.pos];
         // println!("read 0x{b:02x}");
