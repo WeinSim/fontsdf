@@ -1,9 +1,9 @@
 ## TODO
 
 Continue:
-- figure out how many glyphs there are
-- load all the glyphs
 - figure out char -- glyph mapping
+    - read cmap table
+    - implement mappings for types 4 and 12
 - render glyphs (or at least points)
     - upload them to GPU (using what? probably UBO?)
 
@@ -16,6 +16,9 @@ Continue:
 
 TTF file format reference:
 https://developer.apple.com/fonts/TrueType-Reference-Manual/RM01/Chap1.html
+
+Sebastian Lague's code:
+https://github.com/SebLague/Text-Rendering/blob/main/Assets/Scripts/SebText/Loader/FontParser.cs
 
 
 <!-- 

@@ -43,6 +43,23 @@ macro_rules! define_vector {
 
         impl<T> $vec<T>
         where
+            T: Ord
+        {
+            pub fn min(self, other: $vec<T>) -> Self {
+                Self {
+                    $($coord : self.$coord.min(other.$coord),)+
+                }
+            }
+
+            pub fn max(self, other: $vec<T>) -> Self {
+                Self {
+                    $($coord : self.$coord.max(other.$coord),)+
+                }
+            }
+        }
+
+        impl<T> $vec<T>
+        where
             T: Zero
         {
             pub fn zero() -> Self {

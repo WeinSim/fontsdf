@@ -37,7 +37,7 @@ fn main() -> ExitCode {
 }
 
 fn run_ttf() -> Result<(), String> {
-    let font_name = "FreeMonoBold";
+    let font_name = "JetBrainsMono";
     let path = format!("res/fonts/{0}/{0}.ttf", font_name);
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let font = TtfFont::parse(&bytes)?;
