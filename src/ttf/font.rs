@@ -1,25 +1,27 @@
-use std::{collections::HashMap, fmt::Display};
+use std::{collections::HashMap, fmt::Display, str::FromStr};
 
 use crate::math::vector::Vector2;
 
 pub struct TtfFont {
-    glyphs: HashMap<char, Glyph>,
-    units_per_em: u16,
+    // the order of glyphs here is the same as the order in the ttf file
+    glyphs: Vec<Glyph>,
+    char_mappings: HashMap<char, usize>,
+    pub units_per_em: u16,
 }
 
-struct Glyph {
-    unicode: char,
-    data: GlyphData,
+pub struct Glyph {
+    pub data: GlyphData,
 }
 
 #[derive(Debug)]
-enum GlyphData {
-    // x_min: FWord,
-    // y_min: FWord,
-    // x_max: FWord,
-    // y_max: FWord,
+pub enum GlyphData {
     // contains all points, including implied points. alternating between on- and off-curve points
-    Simple { contours: Vec<Vec<Vector2<FWord>>> },
+    Simple {
+        contours: Vec<Vec<Vector2<FWord>>>,
+        // to be taken component-wise
+        min: Vector2<FWord>,
+        max: Vector2<FWord>,
+    },
     Compound,
 }
 
@@ -28,9 +30,10 @@ struct Tag {
     name: [u8; 4],
 }
 
-impl TryFrom<&str> for Tag {
-    type Error = String;
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+impl FromStr for Tag {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         let bytes: Vec<u8> = value.bytes().collect();
         let len = bytes.len();
         let name = bytes
@@ -59,9 +62,9 @@ impl<'a> TableDirectory<'a> {
     }
 
     fn get_location_size(&self, name: &str) -> Result<(usize, usize), String> {
-        let tag = &name.try_into()?;
+        let tag = Tag::from_str(name)?;
         self.dir
-            .get(tag)
+            .get(&tag)
             .copied()
             .ok_or(format!("missing '{name}' table"))
     }
@@ -152,14 +155,19 @@ impl TtfFont {
         parser.set_pos(table_directory.get_location("loca")?);
         let glyph_locations = get_glyph_locations(parser, num_glyphs, num_bytes_per_loc_lookup);
         // info from 'cmap' table (character to glyph mappings)
-        let glyph_mappings = get_glyph_mappings(table_directory.get_data("cmap")?)?;
+        let char_mappings = get_char_mappings(table_directory.get_data("cmap")?)?;
         // info from 'glyf' table (glyph data)
         let glyf = table_directory.get_data("glyf")?;
-        let glyphs = parse_glyphs(glyf, &glyph_locations, &glyph_mappings)?;
+        let glyphs = parse_glyphs(glyf, &glyph_locations)?;
         Ok(Self {
             glyphs,
+            char_mappings,
             units_per_em,
         })
+    }
+
+    pub fn get_glyph(&self, character: char) -> &Glyph {
+        &self.glyphs[self.char_mappings.get(&character).copied().unwrap_or(0)]
     }
 }
 
@@ -179,7 +187,7 @@ fn get_glyph_locations(
     glyph_locations
 }
 
-fn get_glyph_mappings(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
+fn get_char_mappings(data: &[u8]) -> Result<HashMap<char, usize>, String> {
     let mut parser = Parser::new(data);
     parser.skip(2);
     let num_subtables = parser.read_uint16() as usize;
@@ -250,7 +258,7 @@ fn get_glyph_mappings(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
     }
 }
 
-fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
+fn parse_cmap_table_4(data: &[u8]) -> Result<HashMap<char, usize>, String> {
     let mut parser = Parser::new(data);
     parser.skip(6);
     let num_segments = parser.read_uint16() as usize / 2;
@@ -278,14 +286,14 @@ fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
             id_range_offset,
         });
     }
-    let mut mappings = Vec::new();
+    let mut mappings = HashMap::new();
     for (seg_index, segment) in segments.iter().enumerate() {
         // println!("  {seg_index:4}/{num_segments:4}: {segment}");
         let offset = segment.id_range_offset;
         for code in segment.start_code..=segment.end_code {
-            let key = u32_to_char(code as u32)?;
+            let unicode = u32_to_char(code as u32)?;
             if offset == 0 {
-                mappings.push((key, segment.id_delta.wrapping_add(code) as usize));
+                mappings.insert(unicode, segment.id_delta.wrapping_add(code) as usize);
             } else {
                 let c_minus_start_code = code as usize - segment.start_code as usize;
                 let glyph_index_addr =
@@ -298,7 +306,10 @@ fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
                 parser.set_pos(glyph_index_addr);
                 let almost_glyph_id = parser.read_uint16();
                 if almost_glyph_id != 0 {
-                    mappings.push((key, segment.id_delta.wrapping_add(almost_glyph_id) as usize));
+                    mappings.insert(
+                        unicode,
+                        segment.id_delta.wrapping_add(almost_glyph_id) as usize,
+                    );
                 }
             }
         }
@@ -306,12 +317,12 @@ fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
     Ok(mappings)
 }
 
-fn parse_cmap_table_12(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
+fn parse_cmap_table_12(data: &[u8]) -> Result<HashMap<char, usize>, String> {
     let mut parser = Parser::new(data);
     parser.skip(12);
     let num_groups = parser.read_uint32() as usize;
     println!("'cmap' table type 12: {num_groups} groups");
-    let mut mappings = Vec::new();
+    let mut mappings = HashMap::new();
     for i in 0..num_groups {
         let start_code = parser.read_uint32();
         let end_code = parser.read_uint32();
@@ -325,10 +336,10 @@ fn parse_cmap_table_12(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
         //     start_glyph
         // );
         for code in start_code..=end_code {
-            mappings.push((
+            mappings.insert(
                 u32_to_char(code)?,
                 (code - start_code) as usize + start_glyph,
-            ));
+            );
         }
     }
     Ok(mappings)
@@ -338,48 +349,45 @@ fn u32_to_char(code: u32) -> Result<char, String> {
     char::from_u32(code).ok_or_else(|| format!("invalid character code: 0x{code:04x}"))
 }
 
-fn parse_glyphs(
-    data: &[u8],
-    glyph_locations: &[usize],
-    glyph_mappings: &[(char, usize)],
-) -> Result<HashMap<char, Glyph>, String> {
-    let mut parser = Parser::new(data);
-    let mut glyphs = HashMap::new();
-    for (unicode, index) in glyph_mappings {
-        let location = glyph_locations[*index];
-        parser.set_pos(location);
-        if !parser.is_valid_pos() {
-            println!(
-                "skipping {}: offset out of bounds (0x{location:05x})",
-                format_glyph(*unicode, *index)
-            );
-            continue;
-        }
-        let num_contours = parser.read_int16();
-        if num_contours == 0 {
-            println!("skipping {}: zero contours", format_glyph(*unicode, *index));
-            continue;
-        }
-        let glyph_data = if num_contours >= 0 {
-            parse_simple_glyph(parser, num_contours as usize, *unicode, *index)
-        } else {
-            parse_compound_glyph(parser)
+fn parse_glyphs(data: &[u8], glyph_locations: &[usize]) -> Result<Vec<Glyph>, String> {
+    let parser = Parser::new(data);
+    let mut glyphs = Vec::new();
+    // glyphs.push(parse_glyph(parser, glyph_locations[0], None, 0)?);
+    for (index, location) in glyph_locations.iter().enumerate() {
+        let glyph = match parse_glyph(parser, *location, index) {
+            Ok(g) => g,
+            Err(msg) => {
+                println!("{msg}");
+                continue;
+            }
         };
-        let glyph = Glyph {
-            unicode: *unicode,
-            data: glyph_data,
-        };
-        glyphs.insert(*unicode, glyph);
+        glyphs.push(glyph);
     }
     Ok(glyphs)
 }
 
-fn parse_simple_glyph(
-    mut parser: Parser,
-    num_contours: usize,
-    unicode: char,
-    index: usize,
-) -> GlyphData {
+fn parse_glyph(mut parser: Parser, location: usize, index: usize) -> Result<Glyph, String> {
+    parser.set_pos(location);
+    if !parser.is_valid_pos() {
+        return Err(format!(
+            "skipping glyph {index:4}: offset out of bounds (0x{:05x})",
+            parser.pos,
+        ));
+    }
+    let num_contours = parser.read_int16();
+    if num_contours == 0 {
+        return Err(format!("skipping glyph {index:4}: zero contours",));
+    }
+    let glyph_data = if num_contours >= 0 {
+        parse_simple_glyph(parser, num_contours as usize, index)
+    } else {
+        parse_compound_glyph(parser)
+    };
+    let glyph = Glyph { data: glyph_data };
+    Ok(glyph)
+}
+
+fn parse_simple_glyph(mut parser: Parser, num_contours: usize, index: usize) -> GlyphData {
     let x_min = parser.read_fword();
     let y_min = parser.read_fword();
     let x_max = parser.read_fword();
@@ -427,16 +435,16 @@ fn parse_simple_glyph(
     for flag in flags {
         let mut coords = [0; 2];
         let on_curve = bit_set(flag, 0);
-        for j in 0..2 {
+        for (j, coord) in coords.iter_mut().enumerate() {
             let use8bit = bit_set(flag, 1 + j);
             let same_or_sign = bit_set(flag, 4 + j);
             let parser = if j == 0 { &mut x_parser } else { &mut y_parser };
-            coords[j] = if j == 0 { last_point.x } else { last_point.y };
+            *coord = if j == 0 { last_point.x } else { last_point.y };
             if use8bit {
                 let base: FWord = parser.read_uint8().into();
-                coords[j] += base * if same_or_sign { 1 } else { -1 }
+                *coord += base * if same_or_sign { 1 } else { -1 }
             } else if !same_or_sign {
-                coords[j] += parser.read_fword();
+                *coord += parser.read_fword();
             }
         }
         let point = Vector2::new(coords[0], coords[1]);
@@ -459,8 +467,7 @@ fn parse_simple_glyph(
             continue;
         }
         println!(
-            "{0}: {1} violation of glyph bounds. specified {2} {3}: {4}, actual {2} {3}: {5}",
-            format_glyph(unicode, index),
+            "glyph {index:4}: {0} violation of glyph bounds. specified {1} {2}: {3}, actual {1} {2}: {4}",
             if is_max ^ ord.is_lt() {
                 "weak"
             } else {
@@ -493,7 +500,7 @@ fn parse_simple_glyph(
         contours.push(points);
         start_index = end_index;
     }
-    GlyphData::Simple { contours }
+    GlyphData::Simple { contours, min, max }
 }
 
 fn parse_compound_glyph(parser: Parser) -> GlyphData {
@@ -504,9 +511,9 @@ fn bit_set(value: u8, bit: usize) -> bool {
     ((value >> bit) & 1) == 1
 }
 
-fn format_glyph(unicode: char, index: usize) -> String {
-    format!("glyph '{unicode}' (index {index:4})")
-}
+// fn format_glyph(unicode: Option<char>, index: usize) -> String {
+//     format!("glyph '{}' (index {index:4})", unicode.unwrap_or(' '))
+// }
 
 #[derive(Copy, Clone)]
 struct Parser<'a> {

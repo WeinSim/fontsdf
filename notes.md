@@ -1,9 +1,10 @@
 ## TODO
 
 Continue:
-- render glyphs (or at least points)
-    - upload them to GPU (using what? probably UBO?)
+- rendering
+    - upload glyph data (contours) to GPU (probably using UBOs)
 - handle compound glyphs
+- proper horizontal spacing ('hmtx')
 
 - TTF file parsing
 - optimize iq's quadratic bezier SDF

@@ -12,8 +12,6 @@ mod rendering;
 mod ttf;
 
 use crate::app::App;
-use crate::rendering::shaders::ShaderProgram;
-use crate::rendering::vao::Vao;
 use crate::ttf::font::TtfFont;
 
 const WIDTH: u32 = 1280;
@@ -26,8 +24,8 @@ const KEY_MAP: &[(Key, Key)] = &[
 ];
 
 fn main() -> ExitCode {
-    // match run_app("FontSDF") {
-    match run_ttf() {
+    match run_app("FontSDF") {
+        // match run_ttf() {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             println!("{}", msg);
@@ -36,27 +34,22 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_ttf() -> Result<(), String> {
-    let font_names = ["JetBrainsMono", "FreeMono", "UbuntuSansMono"];
-    for font_name in font_names {
-        println!("{font_name}");
-        let path = format!("res/fonts/{0}/{0}.ttf", font_name);
-        let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        let font = TtfFont::parse(&bytes)?;
-        println!();
-    }
-    Ok(())
+fn load_font(name: &str) -> Result<TtfFont, String> {
+    // let font_names = ["JetBrainsMono", "FreeMono", "UbuntuSansMono"];
+    // for font_name in font_names {
+    //     println!("{font_name}");
+    let path = format!("res/fonts/{0}/{0}.ttf", name);
+    println!("loading {path}");
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    TtfFont::parse(&bytes)
+    //     println!();
+    // }
 }
 
 fn run_app(title: &str) -> Result<(), String> {
     let (mut glfw, mut window, events) = create_window(title)?;
-    let mut app = App::new();
+    let mut app = App::new(load_font("JetBrainsMono")?)?;
     app.init(&window);
-    let quad = Vao::create_quad()?;
-    let shader = ShaderProgram::new(
-        include_str!("../res/shaders/vertex.glsl"),
-        include_str!("../res/shaders/fragment.glsl"),
-    )?;
     // main loop
     let mut last_update_time = glfw.get_time();
     while !window.should_close() {
@@ -70,20 +63,7 @@ fn run_app(title: &str) -> Result<(), String> {
         window = app.update(window, time_now - last_update_time);
         last_update_time = time_now;
         // render
-        let window_size = window.get_framebuffer_size();
-        unsafe {
-            gl::Viewport(0, 0, window_size.0, window_size.1);
-            gl::Clear(gl::COLOR_BUFFER_BIT);
-            gl::ClearColor(0.0, 0.0, 0.0, 1.0);
-        }
-        shader.start();
-        shader.load_uniform_1i("method", app.shape_index)?;
-        shader.load_uniform_1i("numIterations", app.num_iterations)?;
-        shader.load_uniform_1i("numSamples", app.num_samples)?;
-        shader.load_uniform_mat_3f("viewMatrix", app.get_view_matrix())?;
-        shader.load_uniform_2f("screenSize", (window_size.0 as f32, window_size.1 as f32))?;
-        quad.render();
-        shader.stop();
+        app.render()?;
         window.swap_buffers();
     }
     Ok(())

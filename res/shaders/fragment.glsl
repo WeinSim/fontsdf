@@ -27,9 +27,9 @@ void main(void) {
     vec2 outQ = vec2(0, 0);
     float dist;
     if (method == 0) {
-        dist = quadBezierSDF(uv, A, B, C);
-    } else {
         dist = sdBezier(uv, A, B, C, outQ);
+    } else {
+        dist = quadBezierSDF(uv, A, B, C);
         // dist = distance(uv, vec2(0.0, 0.0)) - 0.4;
     }
     if (abs(dist) < 0.001) {
