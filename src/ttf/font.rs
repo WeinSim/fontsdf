@@ -101,7 +101,8 @@ impl Display for Cmap4Segment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "'cmap' type 4 segment: '{}' - '{}' (0x{:04x} - 0x{:04x}): delta = 0x{:04x}, range_offset = 0x{:04x}",
+            // "'cmap' type 4 segment: '{}' - '{}' (0x{:04x} - 0x{:04x}): delta = 0x{:04x}, range_offset = 0x{:04x}",
+            "'{}' - '{}' (0x{:04x} - 0x{:04x}): delta = 0x{:04x}, range_offset = 0x{:04x}",
             u32_to_char(self.start_code as u32).unwrap_or('\u{FFFD}'),
             u32_to_char(self.end_code as u32).unwrap_or('\u{FFFD}'),
             self.start_code,
@@ -195,39 +196,57 @@ fn get_glyph_mappings(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
             offset,
             ..Default::default()
         };
-        subtables.push((subtable, 0));
+        // default score is -1
+        subtables.push((subtable, -1));
     }
     // figure out best subtable based on their format (and being non-empty). a
-    // higher score means a better subtable.  out of all available subtables
+    // higher score means a better subtable. out of all available subtables
     // with non-zero length, we first search for a 0/4, then 3/10, then 0/3 and
     // then 3/1 platforms. if none are found, we give an error.
     let preferred_platform_order = [(3, 1), (0, 3), (3, 10), (0, 4)];
     for (subtable, score) in &mut subtables {
         parser.set_pos(subtable.offset);
         subtable.format = parser.read_uint16();
-        subtable.len = parser.read_uint16() as usize;
+        // this is a bit overkill because currently only formats 4 and 12 area
+        // supported
+        subtable.len = match subtable.format {
+            0 | 2 | 4 | 6 => parser.read_uint16() as usize,
+            8 | 10 | 12 | 13 => {
+                parser.skip(2);
+                parser.read_uint32() as usize
+            }
+            14 => parser.read_uint32() as usize,
+            f => return Err(format!("invalid subtable format: {f}")),
+        };
         println!("  {subtable}");
+        // invalid subtables keep a score of -1. valid subtables get assigned a
+        // non-negative score based on their platform ids.
         if subtable.len > 0 && (subtable.format == 4 || subtable.format == 12) {
             *score = preferred_platform_order
                 .iter()
                 .position(|&inner| (subtable.platform_id, subtable.platform_specific_id) == inner)
-                .unwrap_or_default()
+                .unwrap_or_default() as i32
         }
     }
     subtables.sort_by_key(|(_, score)| *score);
     let best_subtable = subtables
+        .iter()
+        .filter(|(_, score)| *score >= 0)
         .last()
         .copied()
         .ok_or("unable to find suitable 'cmap' subtable".to_owned())?
         .0;
-    println!("best subtable is {}", best_subtable);
+    println!(
+        "best subtable is {:2}/{:2}",
+        best_subtable.platform_id, best_subtable.platform_specific_id
+    );
     let start = best_subtable.offset;
     let end = best_subtable.offset + best_subtable.len;
     let subtable_data = &data[start..end];
     match best_subtable.format {
         4 => parse_cmap_table_4(subtable_data),
         12 => parse_cmap_table_12(subtable_data),
-        f => Err(format!("invalid format of best subtable: {f}")),
+        f => Err(format!("invalid subtable format: {f}")),
     }
 }
 
@@ -236,20 +255,22 @@ fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
     parser.skip(6);
     let num_segments = parser.read_uint16() as usize / 2;
     println!("'cmap' table type 4: {num_segments} segments");
-    let end_addr = 14;
-    let start_addr = 16 + 2 * num_segments;
-    let delta_addr = 16 + 4 * num_segments;
-    let range_offset_addr = 16 + 6 * num_segments;
+    let array_size = num_segments * 2;
+    let mut end_parser = parser;
+    end_parser.skip(6);
+    let mut start_parser = end_parser;
+    start_parser.skip(array_size + 2);
+    let mut delta_parser = start_parser;
+    delta_parser.skip(array_size);
+    let mut range_offset_parser = delta_parser;
+    range_offset_parser.skip(array_size);
+    let range_offset_addr = range_offset_parser.pos;
     let mut segments = Vec::new();
-    for i in 0..num_segments {
-        parser.set_pos(start_addr + 2 * i);
-        let start_code = parser.read_uint16();
-        parser.set_pos(end_addr + 2 * i);
-        let end_code = parser.read_uint16();
-        parser.set_pos(delta_addr + 2 * i);
-        let id_delta = parser.read_uint16();
-        parser.set_pos(range_offset_addr + 2 * i);
-        let id_range_offset = parser.read_uint16() as usize;
+    for _ in 0..num_segments {
+        let start_code = start_parser.read_uint16();
+        let end_code = end_parser.read_uint16();
+        let id_delta = delta_parser.read_uint16();
+        let id_range_offset = range_offset_parser.read_uint16() as usize;
         segments.push(Cmap4Segment {
             start_code,
             end_code,
@@ -259,7 +280,7 @@ fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
     }
     let mut mappings = Vec::new();
     for (seg_index, segment) in segments.iter().enumerate() {
-        // println!("{segment}");
+        // println!("  {seg_index:4}/{num_segments:4}: {segment}");
         let offset = segment.id_range_offset;
         for code in segment.start_code..=segment.end_code {
             let key = u32_to_char(code as u32)?;
@@ -286,8 +307,31 @@ fn parse_cmap_table_4(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
 }
 
 fn parse_cmap_table_12(data: &[u8]) -> Result<Vec<(char, usize)>, String> {
-    // TODO continue
-    todo!()
+    let mut parser = Parser::new(data);
+    parser.skip(12);
+    let num_groups = parser.read_uint32() as usize;
+    println!("'cmap' table type 12: {num_groups} groups");
+    let mut mappings = Vec::new();
+    for i in 0..num_groups {
+        let start_code = parser.read_uint32();
+        let end_code = parser.read_uint32();
+        let start_glyph = parser.read_uint32() as usize;
+        // println!(
+        //     "  {i:4}/{num_groups:4}: '{}' - '{}' (0x{:04x} - 0x{:04x}): start_glyph = {}",
+        //     u32_to_char(start_code).unwrap_or('\u{FFFD}'),
+        //     u32_to_char(end_code).unwrap_or('\u{FFFD}'),
+        //     start_code,
+        //     end_code,
+        //     start_glyph
+        // );
+        for code in start_code..=end_code {
+            mappings.push((
+                u32_to_char(code)?,
+                (code - start_code) as usize + start_glyph,
+            ));
+        }
+    }
+    Ok(mappings)
 }
 
 fn u32_to_char(code: u32) -> Result<char, String> {
@@ -312,139 +356,14 @@ fn parse_glyphs(
             continue;
         }
         let num_contours = parser.read_int16();
-        if num_contours < 0 {
-            // TODO: compound glyph
-            // println!(
-            //     "skipping {}: compound glyph",
-            //     format_glyph(*unicode, *index)
-            // );
-            continue;
-        }
         if num_contours == 0 {
             println!("skipping {}: zero contours", format_glyph(*unicode, *index));
             continue;
         }
-        // parser.skip(4 * 2);
-        let x_min = parser.read_fword();
-        let y_min = parser.read_fword();
-        let x_max = parser.read_fword();
-        let y_max = parser.read_fword();
-        // println!("    {x_min} <= x <= {x_max}, {y_min} <= y <= {y_max}");
-        let mut contour_end_points = Vec::new();
-        let num_contours = num_contours as usize;
-        for _ in 0..num_contours {
-            contour_end_points.push(parser.read_uint16() as usize);
-        }
-        let instruction_len = parser.read_uint16() as usize;
-        // skip the actual instructions
-        parser.skip(instruction_len);
-        // repeated flags are already copied
-        let mut flags = Vec::new();
-        let num_points = contour_end_points.last().unwrap() + 1;
-        // read flags, determine number of bytes that x coordinates take up
-        let mut num_x_bytes: usize = 0;
-        while flags.len() < num_points {
-            let flag = parser.read_uint8();
-            let num_repetitions = if bit_set(flag, 3) {
-                parser.read_uint8() as usize + 1
-            } else {
-                1
-            };
-            for _ in 0..num_repetitions {
-                // println!("{:2}: {flag:08b}", flags.len());
-                flags.push(flag);
-            }
-            let x_size = if bit_set(flag, 1) {
-                1
-            } else {
-                if bit_set(flag, 4) { 0 } else { 2 }
-            };
-            num_x_bytes += x_size * num_repetitions;
-        }
-        // read coordinates
-        // the points as they appear in the file, i.e. without implied points inserted
-        let mut points_compressed = Vec::new();
-        let mut x_parser = parser;
-        let mut y_parser = parser;
-        y_parser.skip(num_x_bytes);
-        let mut min = Vector2::new(FWord::MAX, FWord::MAX);
-        let mut max = Vector2::new(FWord::MIN, FWord::MIN);
-        let mut last_point = Vector2::zero();
-        for flag in flags {
-            let mut coords = [0; 2];
-            let on_curve = bit_set(flag, 0);
-            for j in 0..2 {
-                let use8bit = bit_set(flag, 1 + j);
-                let same_or_sign = bit_set(flag, 4 + j);
-                let parser = if j == 0 { &mut x_parser } else { &mut y_parser };
-                coords[j] = if j == 0 { last_point.x } else { last_point.y };
-                if use8bit {
-                    let base: FWord = parser.read_uint8().into();
-                    coords[j] += base * if same_or_sign { 1 } else { -1 }
-                } else if !same_or_sign {
-                    coords[j] += parser.read_fword();
-                }
-            }
-            let point = Vector2::new(coords[0], coords[1]);
-            // println!("{:2}: {point:?}", points_compressed.len());
-            min = min.min(point);
-            max = max.max(point);
-            points_compressed.push((point, on_curve));
-            last_point = point;
-        }
-        // check bounds
-        let bounds = [
-            (x_min, min.x, false, false),
-            (y_min, min.y, true, false),
-            (x_max, max.x, false, true),
-            (y_max, max.y, true, true),
-        ];
-        for (expected, actual, is_y, is_max) in bounds {
-            let ord = expected.cmp(&actual);
-            if ord.is_eq() {
-                continue;
-            }
-            println!(
-                "{0}: {1} violation of glyph bounds. specified {2} {3}: {4}, actual {2} {3}: {5}",
-                format_glyph(*unicode, *index),
-                if is_max ^ ord.is_lt() {
-                    "weak"
-                } else {
-                    "strong"
-                },
-                if is_y { "y" } else { "x" },
-                if is_max { "max" } else { "min" },
-                expected,
-                actual
-            )
-        }
-        // add implied midpoints
-        let mut contours = Vec::new();
-        let mut start_index = 0;
-        for end_index in contour_end_points {
-            let mut points = Vec::new();
-            for i in start_index..end_index {
-                let current = points_compressed[i];
-                let next_index = if i + 1 == end_index {
-                    start_index
-                } else {
-                    i + 1
-                };
-                let next = points_compressed[next_index];
-                points.push(current.0);
-                if current.1 == next.1 {
-                    points.push((current.0 + next.0) / 2);
-                }
-            }
-            contours.push(points);
-            start_index = end_index;
-        }
-        let glyph_data = GlyphData::Simple {
-            // x_min,
-            // y_min,
-            // x_max,
-            // y_max,
-            contours,
+        let glyph_data = if num_contours >= 0 {
+            parse_simple_glyph(parser, num_contours as usize, *unicode, *index)
+        } else {
+            parse_compound_glyph(parser)
         };
         let glyph = Glyph {
             unicode: *unicode,
@@ -453,6 +372,132 @@ fn parse_glyphs(
         glyphs.insert(*unicode, glyph);
     }
     Ok(glyphs)
+}
+
+fn parse_simple_glyph(
+    mut parser: Parser,
+    num_contours: usize,
+    unicode: char,
+    index: usize,
+) -> GlyphData {
+    let x_min = parser.read_fword();
+    let y_min = parser.read_fword();
+    let x_max = parser.read_fword();
+    let y_max = parser.read_fword();
+    // println!("    {x_min} <= x <= {x_max}, {y_min} <= y <= {y_max}");
+    let mut contour_end_points = Vec::new();
+    for _ in 0..num_contours {
+        contour_end_points.push(parser.read_uint16() as usize);
+    }
+    let instruction_len = parser.read_uint16() as usize;
+    // skip the actual instructions
+    parser.skip(instruction_len);
+    // repeated flags are already copied
+    let mut flags = Vec::new();
+    let num_points = contour_end_points.last().unwrap() + 1;
+    // read flags, determine number of bytes that x coordinates take up
+    let mut num_x_bytes: usize = 0;
+    while flags.len() < num_points {
+        let flag = parser.read_uint8();
+        let num_repetitions = if bit_set(flag, 3) {
+            parser.read_uint8() as usize + 1
+        } else {
+            1
+        };
+        for _ in 0..num_repetitions {
+            // println!("{:2}: {flag:08b}", flags.len());
+            flags.push(flag);
+        }
+        let x_size = if bit_set(flag, 1) {
+            1
+        } else {
+            if bit_set(flag, 4) { 0 } else { 2 }
+        };
+        num_x_bytes += x_size * num_repetitions;
+    }
+    // read coordinates
+    // the points as they appear in the file, i.e. without implied points inserted
+    let mut points_compressed = Vec::new();
+    let mut x_parser = parser;
+    let mut y_parser = parser;
+    y_parser.skip(num_x_bytes);
+    let mut min = Vector2::new(FWord::MAX, FWord::MAX);
+    let mut max = Vector2::new(FWord::MIN, FWord::MIN);
+    let mut last_point = Vector2::zero();
+    for flag in flags {
+        let mut coords = [0; 2];
+        let on_curve = bit_set(flag, 0);
+        for j in 0..2 {
+            let use8bit = bit_set(flag, 1 + j);
+            let same_or_sign = bit_set(flag, 4 + j);
+            let parser = if j == 0 { &mut x_parser } else { &mut y_parser };
+            coords[j] = if j == 0 { last_point.x } else { last_point.y };
+            if use8bit {
+                let base: FWord = parser.read_uint8().into();
+                coords[j] += base * if same_or_sign { 1 } else { -1 }
+            } else if !same_or_sign {
+                coords[j] += parser.read_fword();
+            }
+        }
+        let point = Vector2::new(coords[0], coords[1]);
+        // println!("{:2}: {point:?}", points_compressed.len());
+        min = min.min(point);
+        max = max.max(point);
+        points_compressed.push((point, on_curve));
+        last_point = point;
+    }
+    // check bounds
+    let bounds = [
+        (x_min, min.x, false, false),
+        (y_min, min.y, true, false),
+        (x_max, max.x, false, true),
+        (y_max, max.y, true, true),
+    ];
+    for (expected, actual, is_y, is_max) in bounds {
+        let ord = expected.cmp(&actual);
+        if ord.is_eq() {
+            continue;
+        }
+        println!(
+            "{0}: {1} violation of glyph bounds. specified {2} {3}: {4}, actual {2} {3}: {5}",
+            format_glyph(unicode, index),
+            if is_max ^ ord.is_lt() {
+                "weak"
+            } else {
+                "strong"
+            },
+            if is_y { "y" } else { "x" },
+            if is_max { "max" } else { "min" },
+            expected,
+            actual
+        )
+    }
+    // add implied midpoints
+    let mut contours = Vec::new();
+    let mut start_index = 0;
+    for end_index in contour_end_points {
+        let mut points = Vec::new();
+        for i in start_index..end_index {
+            let current = points_compressed[i];
+            let next_index = if i + 1 == end_index {
+                start_index
+            } else {
+                i + 1
+            };
+            let next = points_compressed[next_index];
+            points.push(current.0);
+            if current.1 == next.1 {
+                points.push((current.0 + next.0) / 2);
+            }
+        }
+        contours.push(points);
+        start_index = end_index;
+    }
+    GlyphData::Simple { contours }
+}
+
+fn parse_compound_glyph(parser: Parser) -> GlyphData {
+    GlyphData::Compound
 }
 
 fn bit_set(value: u8, bit: usize) -> bool {
@@ -523,10 +568,7 @@ impl<'a> Parser<'a> {
     fn read_tag(&mut self) -> Tag {
         let bytes = self.bytes[self.pos..self.pos + 4].try_into().unwrap();
         self.pos += 4;
-        Tag {
-            // name: String::from_utf8(bytes).unwrap(),
-            name: bytes,
-        }
+        Tag { name: bytes }
     }
 
     fn read_short_frac(&mut self) -> u16 {

@@ -1,11 +1,9 @@
 ## TODO
 
 Continue:
-- figure out char -- glyph mapping
-    - decode cmap subtable type 12
-- handle compound glyphs
 - render glyphs (or at least points)
     - upload them to GPU (using what? probably UBO?)
+- handle compound glyphs
 
 - TTF file parsing
 - optimize iq's quadratic bezier SDF
